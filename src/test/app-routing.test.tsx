@@ -14,4 +14,11 @@ describe("App routing", () => {
 
     expect(matches.at(-1)?.routeId).not.toBe(rootRouteId);
   });
+
+  it("matches /screener and /portfolio routes", () => {
+    const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
+
+    expect(router.matchRoutes("/screener").at(-1)?.routeId).toBe("/screener");
+    expect(router.matchRoutes("/portfolio").at(-1)?.routeId).toBe("/portfolio");
+  });
 });

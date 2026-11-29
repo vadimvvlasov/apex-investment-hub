@@ -28,3 +28,7 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project Architecture Rules
+
+- **Centralized Services Layer.** All data reads and mutations must go through `src/services/` (`getApexLedgerService()` implementing `ApexLedgerService`) so the mock implementation can be swapped cleanly for an HTTP/Python backend without editing UI components.
