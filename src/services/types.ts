@@ -81,6 +81,12 @@ export interface RelativeStrengthProfile {
   composite: number;
 }
 
+export interface VolumeProfile {
+  baseDryUpPct: number;
+  dryUpDetected: boolean;
+  breakoutVolumeConfirmed: boolean;
+}
+
 export interface TechnicalSetup {
   direction: TradeDirection;
   stage: CandidateStage;
@@ -91,6 +97,7 @@ export interface TechnicalSetup {
   suggestedStopLoss: number;
   volumeRatio: number; // current vol / 50d avg vol
   distanceToBreakoutPct: number;
+  volumeProfile?: VolumeProfile;
 }
 
 export interface ManualChecklistState {
@@ -214,6 +221,20 @@ export interface ScreenerSnapshot {
   candidates: StockCandidate[];
 }
 
+export type DecisionAlertType = "trailing-stop-violated" | "regime-shifting";
+
+export interface DecisionAlert {
+  id: string;
+  type: DecisionAlertType;
+  severity: "critical" | "warning";
+  title: string;
+  description: string;
+  symbol?: string;
+  actionLabel: string;
+  actionHref: "/portfolio" | "/screener";
+  acknowledgeable: boolean;
+}
+
 export interface ApexLedgerService {
   readonly mode: "mock" | "http";
   hydrateFromStorage?(): boolean;
@@ -223,6 +244,8 @@ export interface ApexLedgerService {
   getScreenerSnapshot(filters?: ScreenerFilters): Promise<ScreenerSnapshot>;
   getCandidate(symbol: string): Promise<StockCandidate | null>;
   updateCandidateReview(symbol: string, update: CandidateReviewUpdate): Promise<StockCandidate>;
+  getDecisionAlerts(): Promise<DecisionAlert[]>;
+  acknowledgeRegimeChange(): Promise<void>;
   getPortfolio(): Promise<PortfolioSnapshot>;
   updateAccountSettings(settings: Partial<AccountSettings>): Promise<AccountSettings>;
   addPosition(input: NewPositionInput): Promise<PortfolioPosition>;

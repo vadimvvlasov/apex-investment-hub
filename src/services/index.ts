@@ -5,6 +5,7 @@ import type {
   AccountSettings,
   ApexLedgerService,
   CandidateReviewUpdate,
+  DecisionAlert,
   MarketRegimeSnapshot,
   NewPositionInput,
   PortfolioPosition,
@@ -73,6 +74,14 @@ export class HttpApexLedgerService implements ApexLedgerService {
     });
   }
 
+  getDecisionAlerts(): Promise<DecisionAlert[]> {
+    return this.request<DecisionAlert[]>("/api/alerts");
+  }
+
+  acknowledgeRegimeChange(): Promise<void> {
+    return this.request<void>("/api/alerts/regime-change/acknowledge", { method: "POST" });
+  }
+
   getPortfolio(): Promise<PortfolioSnapshot> {
     return this.request<PortfolioSnapshot>("/api/portfolio");
   }
@@ -133,6 +142,7 @@ export const apexQueryKeys = {
   regime: ["apexledger", "regime"] as const,
   screener: (filters?: ScreenerFilters) => ["apexledger", "screener", filters ?? {}] as const,
   candidate: (symbol: string) => ["apexledger", "candidate", symbol] as const,
+  alerts: ["apexledger", "alerts"] as const,
   portfolio: ["apexledger", "portfolio"] as const,
 };
 
@@ -152,6 +162,12 @@ export const candidateQueryOptions = (symbol: string) =>
   queryOptions({
     queryKey: apexQueryKeys.candidate(symbol),
     queryFn: () => getApexLedgerService().getCandidate(symbol),
+  });
+
+export const alertsQueryOptions = () =>
+  queryOptions({
+    queryKey: apexQueryKeys.alerts,
+    queryFn: () => getApexLedgerService().getDecisionAlerts(),
   });
 
 export const portfolioQueryOptions = () =>

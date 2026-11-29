@@ -2,8 +2,10 @@ import {
   DEFAULT_RISK_PCT,
   TARGET_MAX_POSITIONS,
   TARGET_MIN_POSITIONS,
+  buildDecisionAlerts,
   passesStage1Liquidity,
   passesStage2QualityGate,
+  sortCandidatesForRegime,
 } from "./domain";
 import {
   INITIAL_ACCOUNT_SETTINGS,
@@ -15,6 +17,7 @@ import type {
   AccountSettings,
   ApexLedgerService,
   CandidateReviewUpdate,
+  DecisionAlert,
   MarketRegimeSnapshot,
   MarketRegimeState,
   NewPositionInput,
@@ -31,6 +34,8 @@ const STORAGE_KEY = "apexledger.mock.state.v1";
 interface PersistedMockState {
   initialized: true;
   regimeState: MarketRegimeState;
+  previousRegimeState: MarketRegimeState | null;
+  regimeChangedAt: string | null;
   lastScanAt: string;
   scanCounter: number;
   candidates: StockCandidate[];
@@ -42,6 +47,8 @@ function cloneDefaultState(): PersistedMockState {
   return {
     initialized: true,
     regimeState: "bull",
+    previousRegimeState: null,
+    regimeChangedAt: null,
     lastScanAt: "2026-11-27T21:15:00.000Z",
     scanCounter: 1,
     candidates: structuredClone(INITIAL_CANDIDATES),
@@ -98,6 +105,8 @@ export class MockApexLedgerService implements ApexLedgerService {
       return {
         initialized: true,
         regimeState: parsed.regimeState ?? "bull",
+        previousRegimeState: parsed.previousRegimeState ?? null,
+        regimeChangedAt: parsed.regimeChangedAt ?? null,
         lastScanAt: parsed.lastScanAt ?? "2026-11-27T21:15:00.000Z",
         scanCounter: parsed.scanCounter ?? 1,
         candidates: parsed.candidates,
@@ -152,6 +161,10 @@ export class MockApexLedgerService implements ApexLedgerService {
 
   async setSimulatedRegime(state: MarketRegimeState): Promise<MarketRegimeSnapshot> {
     this.ensureHydrated();
+    if (this.state.regimeState !== state) {
+      this.state.previousRegimeState = this.state.regimeState;
+      this.state.regimeChangedAt = new Date().toISOString();
+    }
     this.state.regimeState = state;
     this.persist();
     return buildMarketRegimeSnapshot(this.state.regimeState, this.state.lastScanAt);
@@ -216,24 +229,7 @@ export class MockApexLedgerService implements ApexLedgerService {
     }
 
     const sortBy = filters?.sortBy ?? "compositeRs";
-    const sortDir = filters?.sortDir ?? (regime === "bear" && sortBy === "compositeRs" ? "asc" : "desc");
-    const mul = sortDir === "asc" ? 1 : -1;
-
-    list = [...list].sort((a, b) => {
-      switch (sortBy) {
-        case "revenueCagr":
-          return (a.fundamentals.revenueCagr3Y - b.fundamentals.revenueCagr3Y) * mul;
-        case "volumeRatio":
-          return (a.technical.volumeRatio - b.technical.volumeRatio) * mul;
-        case "price":
-          return (a.price - b.price) * mul;
-        case "changePct":
-          return (a.changePct - b.changePct) * mul;
-        case "compositeRs":
-        default:
-          return (a.relativeStrength.composite - b.relativeStrength.composite) * mul;
-      }
-    });
+    list = sortCandidatesForRegime(list, regime, sortBy, filters?.sortDir);
 
     return {
       regime,

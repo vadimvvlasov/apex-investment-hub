@@ -1,4 +1,5 @@
 import {
+  analyzeVolumeProfile,
   classifyMarketRegime,
   computeCompositeRS,
   detectSetupStage,
@@ -319,6 +320,28 @@ function buildCandidate(s: CandidateSeed): StockCandidate {
     (((s.price - s.breakoutLevel) / s.breakoutLevel) * 100).toFixed(2),
   );
   const baseSharesVol = Math.max(150_000, Math.round(s.avgDailyDollarVolume / s.price));
+  const dailyBars = generateOhlcvSeries({
+    seed: s.seed,
+    count: 105,
+    stepDays: 1,
+    startPrice: s.startDailyPrice,
+    endPrice: s.price,
+    consolidationBars: Math.min(28, Math.max(10, Math.round(s.consolidationDays / 2))),
+    breakoutSpike: stage === "breakout",
+    baseVolume: baseSharesVol,
+    direction: s.direction,
+  });
+  const weeklyBars = generateOhlcvSeries({
+    seed: s.seed + 500,
+    count: 72,
+    stepDays: 7,
+    startPrice: s.startWeeklyPrice,
+    endPrice: s.price,
+    consolidationBars: 6,
+    breakoutSpike: stage === "breakout",
+    baseVolume: baseSharesVol * 5,
+    direction: s.direction,
+  });
 
   return {
     symbol: s.symbol,
@@ -342,6 +365,7 @@ function buildCandidate(s: CandidateSeed): StockCandidate {
       suggestedStopLoss: s.suggestedStopLoss,
       volumeRatio: s.volumeRatio,
       distanceToBreakoutPct,
+      volumeProfile: analyzeVolumeProfile(dailyBars, stage, s.volumeRatio),
     },
     reviewStatus: s.reviewStatus ?? "pending",
     checklist: {
@@ -353,28 +377,8 @@ function buildCandidate(s: CandidateSeed): StockCandidate {
     },
     tags: s.tags,
     notes: s.notes,
-    dailyBars: generateOhlcvSeries({
-      seed: s.seed,
-      count: 105,
-      stepDays: 1,
-      startPrice: s.startDailyPrice,
-      endPrice: s.price,
-      consolidationBars: Math.min(28, Math.max(10, Math.round(s.consolidationDays / 2))),
-      breakoutSpike: stage === "breakout",
-      baseVolume: baseSharesVol,
-      direction: s.direction,
-    }),
-    weeklyBars: generateOhlcvSeries({
-      seed: s.seed + 500,
-      count: 72,
-      stepDays: 7,
-      startPrice: s.startWeeklyPrice,
-      endPrice: s.price,
-      consolidationBars: 6,
-      breakoutSpike: stage === "breakout",
-      baseVolume: baseSharesVol * 5,
-      direction: s.direction,
-    }),
+    dailyBars,
+    weeklyBars,
   };
 }
 

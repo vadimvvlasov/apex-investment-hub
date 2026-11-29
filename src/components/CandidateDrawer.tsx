@@ -13,6 +13,7 @@ import { downloadTextFile, formatCompactUsd, formatCurrency, formatPct } from "@
 import {
   exportCandidatesToCsv,
   exportToJson,
+  getCandidateVolumeProfile,
   type CandidateReviewUpdate,
   type ManualChecklistState,
   type StockCandidate,
@@ -57,6 +58,7 @@ export function CandidateDrawer({
 
   if (!candidate) return null;
   const activeChecklist = checklist ?? candidate.checklist;
+  const volumeProfile = getCandidateVolumeProfile(candidate);
 
   const checkedCount = Object.values(activeChecklist).filter(Boolean).length;
 
@@ -133,11 +135,39 @@ export function CandidateDrawer({
             dailyBars={candidate.dailyBars}
             weeklyBars={candidate.weeklyBars}
             height={280}
+            direction={candidate.technical.direction}
             priceLines={[
               { price: candidate.technical.breakoutLevel, label: "Pivot", tone: "breakout" },
               { price: candidate.technical.suggestedStopLoss, label: "Stop", tone: "stop" },
             ]}
           />
+
+          <div className="grid grid-cols-1 gap-3 rounded-md border border-border bg-surface p-3 sm:grid-cols-2">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-xs text-muted-foreground">Base volume dry-up</p>
+                <p className="num text-base font-semibold text-foreground">
+                  {volumeProfile.baseDryUpPct.toFixed(1)}%
+                </p>
+              </div>
+              <Badge variant={volumeProfile.dryUpDetected ? "sideways" : "outline"}>
+                {volumeProfile.dryUpDetected ? "DRY-UP DETECTED" : "NOT CONFIRMED"}
+              </Badge>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-xs text-muted-foreground">
+                  {candidate.technical.direction === "long" ? "Breakout" : "Breakdown"} volume spike
+                </p>
+                <p className="num text-base font-semibold text-foreground">
+                  {candidate.technical.volumeRatio.toFixed(2)}x / 1.50x required
+                </p>
+              </div>
+              <Badge variant={volumeProfile.breakoutVolumeConfirmed ? "bull" : "outline"}>
+                {volumeProfile.breakoutVolumeConfirmed ? "CONFIRMED" : "WAITING"}
+              </Badge>
+            </div>
+          </div>
 
           <div className="grid grid-cols-2 gap-3 rounded-md border border-border bg-surface p-3 sm:grid-cols-4">
             <div>

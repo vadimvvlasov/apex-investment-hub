@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { ArrowUpDown, Download, Eye, Search, ShieldAlert } from "lucide-react";
@@ -30,8 +30,10 @@ import {
   exportCandidatesToCsv,
   exportToJson,
   getApexLedgerService,
+  getDefaultCandidateSortDirection,
   regimeQueryOptions,
   screenerQueryOptions,
+  sortCandidatesForRegime,
   type CandidateReviewUpdate,
   type Exchange,
   type MarketCapTier,
@@ -83,6 +85,10 @@ function ScreenerPage() {
   const [sortDir, setSortDir] = useState<"asc" | "desc">(regime.state === "bear" ? "asc" : "desc");
   const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
 
+  useEffect(() => {
+    setSortDir(getDefaultCandidateSortDirection(regime.state, sortBy));
+  }, [regime.state, sortBy]);
+
   const reviewMutation = useMutation({
     mutationFn: ({ symbol, update }: { symbol: string; update: CandidateReviewUpdate }) =>
       getApexLedgerService().updateCandidateReview(symbol, update),
@@ -130,23 +136,8 @@ function ScreenerPage() {
       return true;
     });
 
-    const mul = sortDir === "asc" ? 1 : -1;
-    return [...list].sort((a, b) => {
-      switch (sortBy) {
-        case "revenueCagr":
-          return (a.fundamentals.revenueCagr3Y - b.fundamentals.revenueCagr3Y) * mul;
-        case "volumeRatio":
-          return (a.technical.volumeRatio - b.technical.volumeRatio) * mul;
-        case "price":
-          return (a.price - b.price) * mul;
-        case "changePct":
-          return (a.changePct - b.changePct) * mul;
-        case "compositeRs":
-        default:
-          return (a.relativeStrength.composite - b.relativeStrength.composite) * mul;
-      }
-    });
-  }, [snapshot.candidates, tab, exchange, capTier, query, sortBy, sortDir]);
+    return sortCandidatesForRegime(list, snapshot.regime, sortBy, sortDir);
+  }, [snapshot.candidates, snapshot.regime, tab, exchange, capTier, query, sortBy, sortDir]);
 
   const selectedCandidate = useMemo(
     () => snapshot.candidates.find((c) => c.symbol === selectedSymbol) ?? null,
@@ -158,7 +149,7 @@ function ScreenerPage() {
       setSortDir((d) => (d === "desc" ? "asc" : "desc"));
     } else {
       setSortBy(key);
-      setSortDir("desc");
+      setSortDir(getDefaultCandidateSortDirection(regime.state, key));
     }
   };
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import type { OhlcvBar } from "@/services";
+import type { OhlcvBar, TradeDirection } from "@/services";
 
 interface PriceLineOverlay {
   price: number;
@@ -14,6 +14,7 @@ interface TradingViewChartProps {
   weeklyBars: OhlcvBar[];
   height?: number;
   defaultTimeframe?: "daily" | "weekly";
+  direction?: TradeDirection;
   priceLines?: PriceLineOverlay[];
 }
 
@@ -23,6 +24,7 @@ export function TradingViewChart({
   weeklyBars,
   height = 320,
   defaultTimeframe = "daily",
+  direction = "long",
   priceLines = [],
 }: TradingViewChartProps) {
   const [timeframe, setTimeframe] = useState<"daily" | "weekly">(defaultTimeframe);
@@ -84,11 +86,26 @@ export function TradingViewChart({
         scaleMargins: { top: 0.8, bottom: 0 },
       });
       volumeSeries.setData(
-        bars.map((b) => ({
-          time: b.time,
-          value: b.volume,
-          color: b.close >= b.open ? "rgba(20, 134, 109, 0.28)" : "rgba(201, 59, 43, 0.28)",
-        })),
+        bars.map((b, index) => {
+          const referenceBars = bars.slice(Math.max(0, index - 50), index);
+          const averageVolume =
+            referenceBars.length > 0
+              ? referenceBars.reduce((sum, bar) => sum + bar.volume, 0) / referenceBars.length
+              : 0;
+          const ratio = averageVolume > 0 ? b.volume / averageVolume : 1;
+          const isSpike = ratio >= 1.5;
+          const isDryUp = ratio <= 0.75;
+          const color = isSpike
+            ? direction === "short"
+              ? "rgba(201, 59, 43, 0.78)"
+              : "rgba(20, 134, 109, 0.78)"
+            : isDryUp
+              ? "rgba(180, 123, 30, 0.58)"
+              : b.close >= b.open
+                ? "rgba(20, 134, 109, 0.28)"
+                : "rgba(201, 59, 43, 0.28)";
+          return { time: b.time, value: b.volume, color };
+        }),
       );
 
       const ma50Data = bars
@@ -149,7 +166,7 @@ export function TradingViewChart({
       disposed = true;
       cleanup?.();
     };
-  }, [bars, height, priceLines]);
+  }, [bars, direction, height, priceLines]);
 
   return (
     <div className="space-y-2">
@@ -161,6 +178,15 @@ export function TradingViewChart({
           </span>
           <span className="inline-flex items-center gap-1">
             <span className="h-0.5 w-3 border-t-2 border-dashed border-sideways inline-block" /> 200 MA
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="h-2 w-2 rounded-sm bg-sideways/70 inline-block" /> Volume dry-up
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span
+              className={`h-2 w-2 rounded-sm inline-block ${direction === "short" ? "bg-bear" : "bg-bull"}`}
+            />
+            ≥1.5x spike
           </span>
         </div>
         <div className="inline-flex rounded-md border border-border bg-surface p-0.5">

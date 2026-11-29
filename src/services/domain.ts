@@ -2,15 +2,20 @@ import type {
   AccountSettings,
   CandidateStage,
   DebtProfile,
+  DecisionAlert,
   Exchange,
   FundamentalProfile,
+  MarketRegimeSnapshot,
   MarketRegimeState,
+  OhlcvBar,
   PortfolioPosition,
   PositionComputedMetrics,
   PositionSizingInput,
   PositionSizingResult,
+  ScreenerFilters,
   StockCandidate,
   TimeframeSignal,
+  VolumeProfile,
   TradeDirection,
 } from "./types";
 
@@ -127,6 +132,133 @@ export function passesStage2QualityGate(f: FundamentalProfile): boolean {
 export function computeCompositeRS(rs3m: number, rs6m: number, rs12m: number): number {
   const weighted = rs3m * 0.4 + rs6m * 0.35 + rs12m * 0.25;
   return Math.max(1, Math.min(99, Math.round(weighted)));
+}
+
+export function getDefaultCandidateSortDirection(
+  regime: MarketRegimeState,
+  sortBy: NonNullable<ScreenerFilters["sortBy"]> = "compositeRs",
+): "asc" | "desc" {
+  return regime === "bear" && sortBy === "compositeRs" ? "asc" : "desc";
+}
+
+export function sortCandidatesForRegime(
+  candidates: StockCandidate[],
+  regime: MarketRegimeState,
+  sortBy: NonNullable<ScreenerFilters["sortBy"]> = "compositeRs",
+  sortDir: "asc" | "desc" = getDefaultCandidateSortDirection(regime, sortBy),
+): StockCandidate[] {
+  const mul = sortDir === "asc" ? 1 : -1;
+
+  return [...candidates].sort((a, b) => {
+    switch (sortBy) {
+      case "revenueCagr":
+        return (a.fundamentals.revenueCagr3Y - b.fundamentals.revenueCagr3Y) * mul;
+      case "volumeRatio":
+        return (a.technical.volumeRatio - b.technical.volumeRatio) * mul;
+      case "price":
+        return (a.price - b.price) * mul;
+      case "changePct":
+        return (a.changePct - b.changePct) * mul;
+      case "compositeRs":
+      default:
+        return (a.relativeStrength.composite - b.relativeStrength.composite) * mul;
+    }
+  });
+}
+
+function averageVolume(bars: OhlcvBar[]): number {
+  if (bars.length === 0) return 0;
+  return bars.reduce((sum, bar) => sum + bar.volume, 0) / bars.length;
+}
+
+export function analyzeVolumeProfile(
+  bars: OhlcvBar[],
+  stage: CandidateStage,
+  currentVolumeRatio: number,
+): VolumeProfile {
+  const baseEnd = Math.max(0, bars.length - (stage === "breakout" ? 2 : 0));
+  const baseStart = Math.max(0, baseEnd - 5);
+  const referenceStart = Math.max(0, baseStart - 20);
+  const baseAverage = averageVolume(bars.slice(baseStart, baseEnd));
+  const referenceAverage = averageVolume(bars.slice(referenceStart, baseStart));
+  const rawDryUpPct =
+    referenceAverage > 0 ? Math.max(0, (1 - baseAverage / referenceAverage) * 100) : 0;
+
+  return {
+    baseDryUpPct: Number(rawDryUpPct.toFixed(1)),
+    dryUpDetected: rawDryUpPct >= 15,
+    breakoutVolumeConfirmed:
+      stage === "breakout" && currentVolumeRatio >= BREAKOUT_MIN_VOLUME_RATIO,
+  };
+}
+
+export function getCandidateVolumeProfile(candidate: StockCandidate): VolumeProfile {
+  return (
+    candidate.technical.volumeProfile ??
+    analyzeVolumeProfile(
+      candidate.dailyBars,
+      candidate.technical.stage,
+      candidate.technical.volumeRatio,
+    )
+  );
+}
+
+export function buildDecisionAlerts(
+  regime: MarketRegimeSnapshot,
+  positions: PortfolioPosition[],
+  previousRegimeState: MarketRegimeState | null = null,
+  regimeChangedAt: string | null = null,
+): DecisionAlert[] {
+  const alerts: DecisionAlert[] = [];
+
+  for (const position of positions) {
+    const violated =
+      position.direction === "long"
+        ? position.currentPrice <= position.trailingStop
+        : position.currentPrice >= position.trailingStop;
+    if (!violated) continue;
+
+    const relation = position.direction === "long" ? "at or below" : "at or above";
+    alerts.push({
+      id: `trailing-stop-${position.id}`,
+      type: "trailing-stop-violated",
+      severity: "critical",
+      title: `${position.symbol} trailing stop violated`,
+      description: `${position.direction === "long" ? "Long" : "Short"} price $${position.currentPrice.toFixed(2)} is ${relation} the $${position.trailingStop.toFixed(2)} trailing stop. Review the exit before adding new risk.`,
+      symbol: position.symbol,
+      actionLabel: "Review position",
+      actionHref: "/portfolio",
+      acknowledgeable: false,
+    });
+  }
+
+  if (previousRegimeState && previousRegimeState !== regime.state) {
+    alerts.push({
+      id: "regime-change",
+      type: "regime-shifting",
+      severity: "warning",
+      title: `Market regime changed: ${previousRegimeState.toUpperCase()} → ${regime.state.toUpperCase()}`,
+      description: `The EOD regime changed${regimeChangedAt ? ` at ${regimeChangedAt}` : ""}. Revalidate open positions and new ${regime.allowedDirection === "none" ? "entry restrictions" : `${regime.allowedDirection} setups`}.`,
+      actionLabel: "Review screener",
+      actionHref: "/screener",
+      acknowledgeable: true,
+    });
+  }
+
+  if (regime.state === "sideways" || regime.weekly.bias !== regime.daily.bias) {
+    alerts.push({
+      id: "regime-mixed",
+      type: "regime-shifting",
+      severity: "warning",
+      title: "Weekly and Daily regime signals conflict",
+      description: `Weekly is ${regime.weekly.bias.toUpperCase()} while Daily is ${regime.daily.bias.toUpperCase()}. Stand aside from new entries until both timeframes align.`,
+      actionLabel: "Review regime",
+      actionHref: "/screener",
+      acknowledgeable: false,
+    });
+  }
+
+  return alerts.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "critical" ? -1 : 1));
 }
 
 export function detectSetupStage(params: {
