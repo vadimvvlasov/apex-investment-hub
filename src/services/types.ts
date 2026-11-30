@@ -7,6 +7,30 @@ export type ReviewStatus = "pending" | "watchlist" | "dismissed";
 export type PriceStructure = "higher-highs-lows" | "lower-highs-lows" | "mixed";
 export type TrajectoryDirection = "improving" | "stable" | "deteriorating";
 
+export type MarketTimeframe = "daily" | "weekly" | "monthly";
+export interface MarketDataMetadata {
+  source: string;
+  mode: "mock" | "delayed" | "live";
+  asOf: string;
+  isAdjusted: boolean;
+  isStale: boolean;
+  timeframe: MarketTimeframe | "quote";
+}
+export interface MarketQuote {
+  symbol: string;
+  price: number;
+  metadata: MarketDataMetadata;
+}
+export interface MarketHistory {
+  symbol: string;
+  bars: OhlcvBar[];
+  metadata: MarketDataMetadata;
+}
+export interface MarketDataProvider {
+  getQuote(symbol: string): Promise<MarketQuote>;
+  getOhlcv(symbol: string, timeframe: MarketTimeframe): Promise<MarketHistory>;
+}
+
 export interface OhlcvBar {
   time: string; // YYYY-MM-DD
   open: number;
@@ -14,6 +38,7 @@ export interface OhlcvBar {
   low: number;
   close: number;
   volume: number;
+  ma20?: number;
   ma50?: number;
   ma200?: number;
 }
@@ -39,6 +64,8 @@ export interface MarketRegimeSnapshot {
   weekly: TimeframeSignal;
   dailyBars: OhlcvBar[];
   weeklyBars: OhlcvBar[];
+  monthlyBars?: OhlcvBar[];
+  dataMetadata?: MarketDataMetadata;
 }
 
 export interface ScreeningFunnelMetrics {
@@ -127,6 +154,8 @@ export interface StockCandidate {
   notes: string;
   dailyBars: OhlcvBar[];
   weeklyBars: OhlcvBar[];
+  monthlyBars?: OhlcvBar[];
+  dataMetadata?: MarketDataMetadata;
 }
 
 export interface CandidateReviewUpdate {
@@ -159,6 +188,7 @@ export interface PortfolioPosition {
   initialStopLoss: number;
   trailingStop: number;
   notes: string;
+  dataMetadata?: MarketDataMetadata;
 }
 
 export interface NewPositionInput {
@@ -213,6 +243,7 @@ export interface PositionComputedMetrics {
 export interface PortfolioSnapshot {
   settings: AccountSettings;
   positions: PortfolioPosition[];
+  dataMetadata?: MarketDataMetadata;
 }
 
 export interface ScreenerSnapshot {
@@ -237,6 +268,7 @@ export interface DecisionAlert {
 
 export interface ApexLedgerService {
   readonly mode: "mock" | "http";
+  readonly marketData: MarketDataProvider;
   hydrateFromStorage?(): boolean;
   getMarketRegime(): Promise<MarketRegimeSnapshot>;
   setSimulatedRegime?(state: MarketRegimeState): Promise<MarketRegimeSnapshot>;
