@@ -3,12 +3,14 @@ import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-q
 import { ArrowRight, ShieldAlert, TrendingDown, TrendingUp, Minus } from "lucide-react";
 import { toast } from "sonner";
 
+import { DecisionAlertsPanel } from "@/components/DecisionAlertsPanel";
 import { TradingViewChart } from "@/components/TradingViewChart";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useStorageHydration } from "@/hooks/use-storage-hydration";
 import { formatCurrency, formatPct } from "@/lib/format";
 import {
+  alertsQueryOptions,
   apexQueryKeys,
   calculatePortfolioSummary,
   getApexLedgerService,
@@ -43,6 +45,7 @@ export const Route = createFileRoute("/")({
       context.queryClient.ensureQueryData(regimeQueryOptions()),
       context.queryClient.ensureQueryData(screenerQueryOptions()),
       context.queryClient.ensureQueryData(portfolioQueryOptions()),
+      context.queryClient.ensureQueryData(alertsQueryOptions()),
     ]);
   },
   component: OverviewPage,
@@ -85,8 +88,17 @@ function OverviewPage() {
   const { data: regime } = useSuspenseQuery(regimeQueryOptions());
   const { data: screener } = useSuspenseQuery(screenerQueryOptions());
   const { data: portfolio } = useSuspenseQuery(portfolioQueryOptions());
+  const { data: decisionAlerts } = useSuspenseQuery(alertsQueryOptions());
 
   const service = getApexLedgerService();
+  const acknowledgeRegimeMutation = useMutation({
+    mutationFn: () => service.acknowledgeRegimeChange(),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: apexQueryKeys.alerts });
+      toast.success("Regime change acknowledged");
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Could not acknowledge alert"),
+  });
   const regimeSwitchMutation = useMutation({
     mutationFn: async (next: MarketRegimeState) => {
       if (!service.setSimulatedRegime) return regime;
@@ -117,6 +129,12 @@ function OverviewPage() {
 
   return (
     <div className="space-y-6">
+      <DecisionAlertsPanel
+        alerts={decisionAlerts}
+        onAcknowledgeRegimeChange={() => acknowledgeRegimeMutation.mutate()}
+        isAcknowledging={acknowledgeRegimeMutation.isPending}
+      />
+
       <section className="ledger-panel p-5 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1.5">

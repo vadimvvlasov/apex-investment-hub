@@ -270,6 +270,24 @@ export class MockApexLedgerService implements ApexLedgerService {
     return structuredClone(updated);
   }
 
+  async getDecisionAlerts(): Promise<DecisionAlert[]> {
+    this.ensureHydrated();
+    const regime = await this.getMarketRegime();
+    return buildDecisionAlerts(
+      regime,
+      this.state.positions,
+      this.state.previousRegimeState,
+      this.state.regimeChangedAt,
+    );
+  }
+
+  async acknowledgeRegimeChange(): Promise<void> {
+    this.ensureHydrated();
+    this.state.previousRegimeState = null;
+    this.state.regimeChangedAt = null;
+    this.persist();
+  }
+
   async getPortfolio(): Promise<PortfolioSnapshot> {
     return {
       settings: { ...this.state.settings },

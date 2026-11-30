@@ -50,6 +50,15 @@ describe("Centralized Services Layer (MockApexLedgerService)", () => {
     expect(bearScreener.regime).toBe("bear");
     expect(bearScreener.candidates.length).toBeGreaterThan(0);
     expect(bearScreener.candidates.every((c) => c.technical.direction === "short")).toBe(true);
+    expect(bearScreener.candidates.map((c) => c.relativeStrength.composite)).toEqual(
+      [...bearScreener.candidates.map((c) => c.relativeStrength.composite)].sort((a, b) => a - b),
+    );
+
+    await service.setSimulatedRegime("bull");
+    const reRankedBull = await service.getScreenerSnapshot();
+    expect(reRankedBull.candidates.map((c) => c.relativeStrength.composite)).toEqual(
+      [...reRankedBull.candidates.map((c) => c.relativeStrength.composite)].sort((a, b) => b - a),
+    );
 
     const beforeScan = (await service.getMarketRegime()).lastUpdated;
     const scanResult = await service.triggerEodScan();
@@ -106,6 +115,38 @@ describe("Centralized Services Layer (MockApexLedgerService)", () => {
     const service2 = new MockApexLedgerService(storage);
     const reloadedPortfolio = await service2.getPortfolio();
     expect(reloadedPortfolio.positions).toHaveLength(0);
+  });
+
+  it("raises trailing-stop and regime-change alerts and acknowledges only the regime change", async () => {
+    const service = new MockApexLedgerService(createMemoryStorage());
+    const position = await service.addPosition({
+      symbol: "TEST",
+      name: "Test Leader",
+      direction: "long",
+      entryPrice: 100,
+      shares: 10,
+      initialStopLoss: 90,
+    });
+    await service.updateTrailingStop(position.id, 110);
+    await service.setSimulatedRegime("bear");
+
+    const alerts = await service.getDecisionAlerts();
+    expect(alerts.find((alert) => alert.id === `trailing-stop-${position.id}`)?.severity).toBe(
+      "critical",
+    );
+    expect(alerts.some((alert) => alert.id === "regime-change")).toBe(true);
+
+    await service.acknowledgeRegimeChange();
+    const remaining = await service.getDecisionAlerts();
+    expect(remaining.some((alert) => alert.id === "regime-change")).toBe(false);
+    expect(remaining.some((alert) => alert.id === `trailing-stop-${position.id}`)).toBe(true);
+  });
+
+  it("warns about conflicting timeframes during a Sideways regime", async () => {
+    const service = new MockApexLedgerService(createMemoryStorage());
+    await service.setSimulatedRegime("sideways");
+    const alerts = await service.getDecisionAlerts();
+    expect(alerts.some((alert) => alert.id === "regime-mixed")).toBe(true);
   });
 
   it("allows swapping the active service implementation through the registry", () => {

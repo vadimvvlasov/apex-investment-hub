@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  analyzeVolumeProfile,
+  buildDecisionAlerts,
   calculatePortfolioSummary,
   calculatePositionMetrics,
   calculatePositionSizing,
@@ -17,7 +19,7 @@ import {
   type PortfolioPosition,
   type TimeframeSignal,
 } from "@/services";
-import { INITIAL_CANDIDATES } from "@/services/mockData";
+import { buildMarketRegimeSnapshot, INITIAL_CANDIDATES } from "@/services/mockData";
 
 describe("Module 1 — Market Regime Engine", () => {
   const bullDaily: TimeframeSignal = {
@@ -252,5 +254,51 @@ describe("Module 3 — Position Sizing & Portfolio Risk", () => {
     );
     expect(posCsv).toContain("AXON");
     expect(posCsv).toContain("R-Multiple");
+  });
+});
+
+describe("Volume Confirmation & Decision Support", () => {
+  const bars = Array.from({ length: 30 }, (_, index) => ({
+    time: `2026-11-${String(index + 1).padStart(2, "0")}`,
+    open: 100,
+    high: 102,
+    low: 98,
+    close: 100,
+    volume: index >= 25 ? 500 : 1000,
+  }));
+
+  it("detects a 50% volume dry-up across the five-bar base", () => {
+    const profile = analyzeVolumeProfile(bars, "pre-breakout", 0.7);
+    expect(profile.baseDryUpPct).toBe(50);
+    expect(profile.dryUpDetected).toBe(true);
+    expect(profile.breakoutVolumeConfirmed).toBe(false);
+  });
+
+  it("requires a Breakout stage and at least 1.5x current volume for spike confirmation", () => {
+    expect(analyzeVolumeProfile(bars, "breakout", 1.5).breakoutVolumeConfirmed).toBe(true);
+    expect(analyzeVolumeProfile(bars, "breakout", 1.49).breakoutVolumeConfirmed).toBe(false);
+    expect(analyzeVolumeProfile(bars, "pre-breakout", 2).breakoutVolumeConfirmed).toBe(false);
+  });
+
+  it("flags trailing-stop violations and regime shifts as actionable alerts", () => {
+    const position: PortfolioPosition = {
+      id: "risk-1",
+      symbol: "RISK",
+      name: "Risk Test",
+      direction: "long",
+      entryDate: "2026-11-01",
+      entryPrice: 100,
+      currentPrice: 89,
+      shares: 10,
+      initialStopLoss: 90,
+      trailingStop: 90,
+      notes: "",
+    };
+    const regime = buildMarketRegimeSnapshot("sideways", "2026-11-29T21:00:00.000Z");
+    const alerts = buildDecisionAlerts(regime, [position], "bull", "2026-11-29T21:00:00.000Z");
+
+    expect(alerts.find((alert) => alert.id === "trailing-stop-risk-1")?.severity).toBe("critical");
+    expect(alerts.some((alert) => alert.id === "regime-change" && alert.acknowledgeable)).toBe(true);
+    expect(alerts.some((alert) => alert.id === "regime-mixed")).toBe(true);
   });
 });

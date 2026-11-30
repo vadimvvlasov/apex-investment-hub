@@ -4,6 +4,7 @@ import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-q
 import { Check, Download, ShieldCheck, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
+import { DecisionAlertsPanel } from "@/components/DecisionAlertsPanel";
 import { PositionSizingCalculator } from "@/components/PositionSizingCalculator";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,6 +21,7 @@ import {
 } from "@/components/ui/table";
 import { downloadTextFile, formatCurrency, formatPct } from "@/lib/format";
 import {
+  alertsQueryOptions,
   calculatePortfolioSummary,
   calculatePositionMetrics,
   exportPositionsToCsv,
@@ -82,6 +84,7 @@ export const Route = createFileRoute("/portfolio")({
     await Promise.all([
       context.queryClient.ensureQueryData(regimeQueryOptions()),
       context.queryClient.ensureQueryData(portfolioQueryOptions()),
+      context.queryClient.ensureQueryData(alertsQueryOptions()),
     ]);
   },
   component: PortfolioPage,
@@ -201,6 +204,16 @@ function PortfolioPage() {
   const queryClient = useQueryClient();
   const { data: regime } = useSuspenseQuery(regimeQueryOptions());
   const { data: portfolio } = useSuspenseQuery(portfolioQueryOptions());
+  const { data: decisionAlerts } = useSuspenseQuery(alertsQueryOptions());
+
+  const acknowledgeRegimeMutation = useMutation({
+    mutationFn: () => getApexLedgerService().acknowledgeRegimeChange(),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["apexledger", "alerts"] });
+      toast.success("Regime change acknowledged");
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Could not acknowledge alert"),
+  });
 
   const [equityInput, setEquityInput] = useState(String(portfolio.settings.accountEquity));
   const [riskInput, setRiskInput] = useState(String(portfolio.settings.defaultRiskPct));
@@ -310,6 +323,12 @@ function PortfolioPage() {
           </Button>
         </div>
       </div>
+
+      <DecisionAlertsPanel
+        alerts={decisionAlerts}
+        onAcknowledgeRegimeChange={() => acknowledgeRegimeMutation.mutate()}
+        isAcknowledging={acknowledgeRegimeMutation.isPending}
+      />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-4">
         <div className="ledger-panel p-4">

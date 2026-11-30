@@ -199,6 +199,32 @@ function ScreenerPage() {
         </div>
       </div>
 
+      {regime.state !== "sideways" && (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4 ${
+            regime.state === "bull"
+              ? "border-bull/30 bg-bull-subtle"
+              : "border-bear/30 bg-bear-subtle"
+          }`}
+        >
+          <div>
+            <p className="text-sm font-semibold text-foreground">
+              {regime.state === "bull"
+                ? "Bull regime · Long relative-strength leaders"
+                : "Bear regime · Short relative-strength laggards"}
+            </p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {regime.state === "bull"
+                ? "Only Long candidates are shown. Composite RS ranks the strongest stocks first."
+                : "Only Short candidates are shown. Composite RS ranks the weakest stocks first for breakdown review."}
+            </p>
+          </div>
+          <Badge variant={regime.state === "bull" ? "bull" : "bear"} className="num">
+            RS {regime.state === "bull" ? "HIGH → LOW" : "LOW → HIGH"}
+          </Badge>
+        </div>
+      )}
+
       {regime.state === "sideways" && (
         <div className="flex items-start gap-3 rounded-lg border border-sideways/35 bg-sideways-subtle p-4 text-sm text-sideways-foreground">
           <ShieldAlert className="h-5 w-5 shrink-0 mt-0.5" />
