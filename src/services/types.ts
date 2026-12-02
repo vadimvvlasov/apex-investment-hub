@@ -59,7 +59,9 @@ export interface MarketRegimeSnapshot {
   headline: string;
   actionDirective: string;
   allowedDirection: TradeDirection | "none";
-  lastUpdated: string; // ISO timestamp
+  lastUpdated: string; // Market data as-of timestamp (ISO)
+  lastScanAt?: string; // Last scan execution timestamp (ISO)
+  isSimulatedScenario?: boolean;
   daily: TimeframeSignal;
   weekly: TimeframeSignal;
   dailyBars: OhlcvBar[];
@@ -250,6 +252,7 @@ export interface ScreenerSnapshot {
   regime: MarketRegimeState;
   funnel: ScreeningFunnelMetrics;
   candidates: StockCandidate[];
+  dataMetadata?: MarketDataMetadata;
 }
 
 export type DecisionAlertType = "trailing-stop-violated" | "regime-shifting";

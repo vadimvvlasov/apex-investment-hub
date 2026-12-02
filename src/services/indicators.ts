@@ -2,19 +2,25 @@ import type { MarketTimeframe, OhlcvBar } from "./types";
 
 /** Always discard supplied indicators: only complete raw-close windows are valid. */
 export function calculateMovingAverages(bars: readonly OhlcvBar[]): OhlcvBar[] {
-  const sums = { ma20: 0, ma50: 0, ma200: 0 };
   const windows = [["ma20", 20], ["ma50", 50], ["ma200", 200]] as const;
   return bars.map((bar, index) => {
     const { ma20: _20, ma50: _50, ma200: _200, ...raw } = bar;
     const result: OhlcvBar = { ...raw };
     for (const [key, period] of windows) {
-      sums[key] += bar.close;
-      const leaving = bars[index - period];
-      if (leaving) sums[key] -= leaving.close;
-      if (index + 1 >= period) result[key] = sums[key] / period;
+      if (index + 1 < period) continue;
+      let sum = 0;
+      for (let i = index - period + 1; i <= index; i += 1) {
+        sum += bars[i]?.close ?? 0;
+      }
+      result[key] = Number((sum / period).toFixed(6));
     }
     return result;
   });
+}
+
+/** Strip computed indicator fields to obtain pure raw OHLCV bars. */
+export function stripIndicators(bars: readonly OhlcvBar[]): OhlcvBar[] {
+  return bars.map(({ ma20: _20, ma50: _50, ma200: _200, ...raw }) => ({ ...raw }));
 }
 
 /** Calendar buckets, with only fully closed weekly/monthly periods included. */
@@ -38,8 +44,9 @@ export function aggregateClosedBars(
       start = new Date(date);
       start.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
       end = new Date(start);
-      // Weekly trading bar closes after Friday's session (Saturday 00:00 UTC).
-      end.setUTCDate(start.getUTCDate() + 5);
+      // Weekly trading bar closes at Friday US market close (21:00 UTC).
+      end.setUTCDate(start.getUTCDate() + 4);
+      end.setUTCHours(21, 0, 0, 0);
     }
     if (end.getTime() > cutoff) continue;
     const key = start.toISOString().slice(0, 10);

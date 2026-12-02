@@ -37,12 +37,17 @@ export function historyMetadata(metadata: MarketDataMetadata | undefined, timefr
   let asOf = metadata.asOf;
   if (timeframe !== "daily") {
     const periodEnd = new Date(`${last.time}T00:00:00Z`);
-    if (timeframe === "monthly") periodEnd.setUTCMonth(periodEnd.getUTCMonth() + 1);
-    else periodEnd.setUTCDate(periodEnd.getUTCDate() + 5);
-    // Timestamp of the period's final instant, capped by provider observation time.
-    asOf = new Date(Math.min(periodEnd.getTime() - 1, Date.parse(metadata.asOf))).toISOString();
+    if (timeframe === "monthly") {
+      periodEnd.setUTCMonth(periodEnd.getUTCMonth() + 1);
+      asOf = new Date(Math.min(periodEnd.getTime() - 1, Date.parse(metadata.asOf))).toISOString();
+    } else {
+      periodEnd.setUTCDate(periodEnd.getUTCDate() + 4);
+      periodEnd.setUTCHours(21, 0, 0, 0);
+      asOf = new Date(Math.min(periodEnd.getTime(), Date.parse(metadata.asOf))).toISOString();
+    }
   }
-  return { ...metadata, timeframe, asOf };
+  const next: MarketDataMetadata = { ...metadata, timeframe, asOf };
+  return { ...next, isStale: getDataStatus(next) === "stale" };
 }
 
 function requireValidMetadata(metadata: MarketDataMetadata): void {
