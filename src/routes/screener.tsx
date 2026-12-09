@@ -5,6 +5,7 @@ import { ArrowUpDown, Download, Eye, Search, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 
 import { CandidateDrawer } from "@/components/CandidateDrawer";
+import { DataProvenance } from "@/components/DataProvenance";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useStorageHydration } from "@/hooks/use-storage-hydration";
@@ -47,7 +48,7 @@ export const Route = createFileRoute("/screener")({
       {
         name: "description",
         content:
-          "Multi-stage NYSE & NASDAQ equity screener with Quality Gate, Multi-Period Relative Strength, Pre-Breakout/Breakout tabs, and manual TradingView chart filtration.",
+          "ApexLedger equity screener with quality filters, relative strength, experimental setups, and Monthly, Weekly and Daily price charts.",
       },
       { property: "og:title", content: "Screener — ApexLedger" },
       {
@@ -199,6 +200,7 @@ function ScreenerPage() {
         </div>
       </div>
 
+      <DataProvenance metadata={snapshot.dataMetadata} />
       {regime.state !== "sideways" && (
         <div
           className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4 ${

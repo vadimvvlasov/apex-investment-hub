@@ -37,7 +37,7 @@ describe("Centralized Services Layer (MockApexLedgerService)", () => {
     resetApexLedgerService();
   });
 
-  it("filters candidates by active market regime and updates timestamp on EOD scan", async () => {
+  it("filters by market regime and separates scan execution from the quote timestamp", async () => {
     const storage = createMemoryStorage();
     const service = new MockApexLedgerService(storage);
 
@@ -61,8 +61,13 @@ describe("Centralized Services Layer (MockApexLedgerService)", () => {
     );
 
     const beforeScan = (await service.getMarketRegime()).lastUpdated;
+    const pricesBefore = (await service.getPortfolio()).positions.map((position) => position.currentPrice);
     const scanResult = await service.triggerEodScan();
-    expect(scanResult.regime.lastUpdated).not.toBe(beforeScan);
+    expect(scanResult.regime.lastUpdated).toBe(beforeScan);
+    expect(scanResult.regime.lastScanAt).not.toBe("2026-11-27T21:15:00.000Z");
+    expect((await service.getPortfolio()).positions.map((position) => position.currentPrice)).toEqual(pricesBefore);
+    await service.triggerEodScan();
+    expect((await service.getPortfolio()).positions.map((position) => position.currentPrice)).toEqual(pricesBefore);
   });
 
   it("persists manual checklist, tags, notes, and watchlist status across reloads", async () => {
@@ -153,5 +158,37 @@ describe("Centralized Services Layer (MockApexLedgerService)", () => {
     const custom = new MockApexLedgerService(null) as ApexLedgerService;
     setApexLedgerService(custom);
     expect(getApexLedgerService()).toBe(custom);
+  });
+
+  it("migrates incomplete-window indicators without losing notes, tags or position prices", async () => {
+    const storage = createMemoryStorage();
+    const service = new MockApexLedgerService(null);
+    const candidate = await service.getCandidate("AXON");
+    expect(candidate).not.toBeNull();
+    if (!candidate) throw new Error("AXON demo fixture missing");
+    const portfolio = await service.getPortfolio();
+    storage.setItem("apexledger.mock.state.v1", JSON.stringify({
+      initialized: true, candidates: [{ ...candidate, notes: "Keep this review", tags: ["Reviewed"],
+        dailyBars: candidate.dailyBars.slice(-105).map((bar) => ({ ...bar, ma200: 1 })),
+        weeklyBars: candidate.weeklyBars.slice(-72),
+      }], settings: portfolio.settings, positions: portfolio.positions,
+    }));
+    const migrated = new MockApexLedgerService(storage);
+    const reloaded = await migrated.getCandidate("AXON");
+    expect(reloaded?.notes).toBe("Keep this review");
+    expect(reloaded?.tags).toEqual(["Reviewed"]);
+    expect(reloaded?.dailyBars).toHaveLength(1300);
+    expect(reloaded?.weeklyBars.length).toBeGreaterThanOrEqual(200);
+    expect(reloaded?.dailyBars[198]?.ma200).toBeUndefined();
+    expect(reloaded?.dailyBars[199]?.ma200).toBeGreaterThan(1);
+    expect((await migrated.getPortfolio()).positions.map((position) => position.currentPrice))
+      .toEqual(portfolio.positions.map((position) => position.currentPrice));
+    const quote = await migrated.marketData.getQuote("AXON");
+    expect(quote.metadata.mode).toBe("mock");
+    const rawHistory = await migrated.marketData.getOhlcv("AXON", "daily");
+    expect(rawHistory.bars.at(-1)?.ma200).toBeUndefined();
+    await migrated.triggerEodScan();
+    const persisted = JSON.parse(storage.getItem("apexledger.mock.state.v1") ?? "{}") as { candidates: Array<{ dailyBars: Array<{ ma200?: number }> }> };
+    expect(persisted.candidates[0]?.dailyBars.at(-1)?.ma200).toBeUndefined();
   });
 });

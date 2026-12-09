@@ -1,3 +1,5 @@
+import { aggregateClosedBars, calculateMovingAverages, stripIndicators } from "./indicators";
+import { MOCK_DATA_AS_OF, mockMetadata } from "./marketData";
 import {
   analyzeVolumeProfile,
   classifyMarketRegime,
@@ -37,29 +39,6 @@ function formatIsoDate(date: Date): string {
   const m = String(date.getUTCMonth() + 1).padStart(2, "0");
   const d = String(date.getUTCDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
-}
-
-function addMovingAverages(bars: OhlcvBar[]): OhlcvBar[] {
-  return bars.map((bar, idx) => {
-    const out: OhlcvBar = { ...bar };
-    if (idx >= 19) {
-      let sum50 = 0;
-      const len = Math.min(50, idx + 1);
-      for (let i = idx - len + 1; i <= idx; i += 1) {
-        sum50 += bars[i]?.close ?? bar.close;
-      }
-      out.ma50 = Number((sum50 / len).toFixed(2));
-    }
-    if (idx >= 39) {
-      let sum200 = 0;
-      const len = Math.min(90, idx + 1);
-      for (let i = idx - len + 1; i <= idx; i += 1) {
-        sum200 += bars[i]?.close ?? bar.close;
-      }
-      out.ma200 = Number((sum200 / len).toFixed(2));
-    }
-    return out;
-  });
 }
 
 export function generateOhlcvSeries(opts: {
@@ -135,125 +114,48 @@ export function generateOhlcvSeries(opts: {
     prevClose = close;
   }
 
-  return addMovingAverages(bars);
+  return stripIndicators(bars);
 }
 
 export function buildMarketRegimeSnapshot(
   state: MarketRegimeState,
-  lastUpdated: string,
+  lastScanAt: string,
 ): MarketRegimeSnapshot {
-  const config: Record<
-    MarketRegimeState,
-    {
-      daily: Omit<TimeframeSignal, "bias">;
-      weekly: Omit<TimeframeSignal, "bias">;
-      startDaily: number;
-      endDaily: number;
-      startWeekly: number;
+  const endPrice = state === "bull" ? 6048.25 : state === "bear" ? 5112.6 : 5742.1;
+  const startPrice = state === "bull" ? 4320 : state === "bear" ? 6980 : 5755;
+  const direction = state === "bull" ? "long" : state === "bear" ? "short" : "sideways";
+  const rawDaily = generateOhlcvSeries({
+    seed: state === "bull" ? 101 : state === "bear" ? 202 : 303,
+    count: 1300, stepDays: 1, startPrice, endPrice,
+    consolidationBars: 0, breakoutSpike: false,
+    baseVolume: 3_600_000_000, direction,
+  });
+  const dailyBars = calculateMovingAverages(rawDaily);
+  const weeklyBars = calculateMovingAverages(aggregateClosedBars(rawDaily, "weekly", MOCK_DATA_AS_OF));
+  const monthlyBars = stripIndicators(aggregateClosedBars(rawDaily, "monthly", MOCK_DATA_AS_OF));
+  const signal = (bars: OhlcvBar[], timeframe: "daily" | "weekly"): TimeframeSignal => {
+    const last = bars.at(-1);
+    const previous = bars.at(-6);
+    if (!last || last.ma50 === undefined || last.ma200 === undefined) {
+      throw new Error("Demo history must include full SMA50/200 windows.");
     }
-  > = {
-    bull: {
-      daily: {
-        timeframe: "daily",
-        price: 6048.25,
-        ma50: 5892.4,
-        ma200: 5514.8,
-        ma50Slope: "rising",
-        structure: "higher-highs-lows",
-      },
-      weekly: {
-        timeframe: "weekly",
-        price: 6048.25,
-        ma50: 5610.1,
-        ma200: 4820.5,
-        ma50Slope: "rising",
-        structure: "higher-highs-lows",
-      },
-      startDaily: 5280,
-      endDaily: 6048.25,
-      startWeekly: 4320,
-    },
-    bear: {
-      daily: {
-        timeframe: "daily",
-        price: 5112.6,
-        ma50: 5340.9,
-        ma200: 5625.2,
-        ma50Slope: "falling",
-        structure: "lower-highs-lows",
-      },
-      weekly: {
-        timeframe: "weekly",
-        price: 5112.6,
-        ma50: 5490.4,
-        ma200: 5588.1,
-        ma50Slope: "falling",
-        structure: "lower-highs-lows",
-      },
-      startDaily: 5890,
-      endDaily: 5112.6,
-      startWeekly: 5980,
-    },
-    sideways: {
-      daily: {
-        timeframe: "daily",
-        price: 5742.1,
-        ma50: 5768.5,
-        ma200: 5640.3,
-        ma50Slope: "flat",
-        structure: "mixed",
-      },
-      weekly: {
-        timeframe: "weekly",
-        price: 5742.1,
-        ma50: 5690.2,
-        ma200: 5310.7,
-        ma50Slope: "rising",
-        structure: "mixed",
-      },
-      startDaily: 5755,
-      endDaily: 5742.1,
-      startWeekly: 5620,
-    },
+    const change = last.ma50 - (previous?.ma50 ?? last.ma50);
+    const values: Omit<TimeframeSignal, "bias"> = {
+      timeframe, price: last.close, ma50: last.ma50, ma200: last.ma200,
+      ma50Slope: Math.abs(change) < 0.01 ? "flat" : change > 0 ? "rising" : "falling",
+      structure: state === "bull" ? "higher-highs-lows" : state === "bear" ? "lower-highs-lows" : "mixed",
+    };
+    return { ...values, bias: evaluateTimeframeBias(values) };
   };
-
-  const c = config[state];
-  const daily: TimeframeSignal = { ...c.daily, bias: evaluateTimeframeBias(c.daily) };
-  const weekly: TimeframeSignal = { ...c.weekly, bias: evaluateTimeframeBias(c.weekly) };
-  const classified = classifyMarketRegime(weekly, daily);
-  const dir = state === "bull" ? "long" : state === "bear" ? "short" : "sideways";
-
+  const daily = signal(dailyBars, "daily");
+  const weekly = signal(weeklyBars, "weekly");
+  // Market mode is an explicitly selected demo scenario, not a real-market conclusion.
+  const selected = classifyMarketRegime({ ...weekly, bias: state }, { ...daily, bias: state });
   return {
-    symbol: "SPX",
-    state: classified.state,
-    headline: classified.headline,
-    actionDirective: classified.actionDirective,
-    allowedDirection: classified.allowedDirection,
-    lastUpdated,
-    daily,
-    weekly,
-    dailyBars: generateOhlcvSeries({
-      seed: state === "bull" ? 101 : state === "bear" ? 202 : 303,
-      count: 110,
-      stepDays: 1,
-      startPrice: c.startDaily,
-      endPrice: c.endDaily,
-      consolidationBars: 12,
-      breakoutSpike: false,
-      baseVolume: 3_600_000_000,
-      direction: dir,
-    }),
-    weeklyBars: generateOhlcvSeries({
-      seed: state === "bull" ? 111 : state === "bear" ? 222 : 333,
-      count: 78,
-      stepDays: 7,
-      startPrice: c.startWeekly,
-      endPrice: c.endDaily,
-      consolidationBars: 8,
-      breakoutSpike: false,
-      baseVolume: 17_500_000_000,
-      direction: dir,
-    }),
+    symbol: "SPX", ...selected, state,
+    headline: `${state === "sideways" ? "Sideways / Mixed" : state === "bull" ? "Bull" : "Bear"} simulation scenario`,
+    lastUpdated: MOCK_DATA_AS_OF, lastScanAt, isSimulatedScenario: true,
+    dataMetadata: mockMetadata(), daily, weekly, dailyBars, weeklyBars, monthlyBars,
   };
 }
 
@@ -320,28 +222,20 @@ function buildCandidate(s: CandidateSeed): StockCandidate {
     (((s.price - s.breakoutLevel) / s.breakoutLevel) * 100).toFixed(2),
   );
   const baseSharesVol = Math.max(150_000, Math.round(s.avgDailyDollarVolume / s.price));
-  const dailyBars = generateOhlcvSeries({
+  const rawDaily = generateOhlcvSeries({
     seed: s.seed,
-    count: 105,
+    count: 1300,
     stepDays: 1,
-    startPrice: s.startDailyPrice,
+    startPrice: s.startWeeklyPrice,
     endPrice: s.price,
     consolidationBars: Math.min(28, Math.max(10, Math.round(s.consolidationDays / 2))),
     breakoutSpike: stage === "breakout",
     baseVolume: baseSharesVol,
     direction: s.direction,
   });
-  const weeklyBars = generateOhlcvSeries({
-    seed: s.seed + 500,
-    count: 72,
-    stepDays: 7,
-    startPrice: s.startWeeklyPrice,
-    endPrice: s.price,
-    consolidationBars: 6,
-    breakoutSpike: stage === "breakout",
-    baseVolume: baseSharesVol * 5,
-    direction: s.direction,
-  });
+  const dailyBars = calculateMovingAverages(rawDaily);
+  const weeklyBars = calculateMovingAverages(aggregateClosedBars(rawDaily, "weekly", MOCK_DATA_AS_OF));
+  const monthlyBars = stripIndicators(aggregateClosedBars(rawDaily, "monthly", MOCK_DATA_AS_OF));
 
   return {
     symbol: s.symbol,
@@ -356,6 +250,7 @@ function buildCandidate(s: CandidateSeed): StockCandidate {
     fundamentals: fundamentalsDraft,
     relativeStrength: { rs3m: s.rs3m, rs6m: s.rs6m, rs12m: s.rs12m, composite },
     technical: {
+      freshSignalEligible: false,
       direction: s.direction,
       stage,
       weeklyTrendAligned: true,
@@ -379,6 +274,8 @@ function buildCandidate(s: CandidateSeed): StockCandidate {
     notes: s.notes,
     dailyBars,
     weeklyBars,
+    monthlyBars,
+    dataMetadata: mockMetadata(),
   };
 }
 

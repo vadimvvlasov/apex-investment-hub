@@ -12,11 +12,19 @@ export const STALE_AFTER_MS = {
 export type DataStatus = "mock" | "live" | "delayed" | "stale" | "missing" | "error";
 export function getDataStatus(metadata?: MarketDataMetadata, now = Date.now()): DataStatus {
   if (!metadata || !metadata.source?.trim() || !metadata.asOf) return "missing";
+  if (typeof metadata.isAdjusted !== "boolean" || typeof metadata.isStale !== "boolean") return "missing";
   const stamp = Date.parse(metadata.asOf);
   if (!Number.isFinite(stamp) || stamp > now) return "error";
-  if (!(metadata.timeframe in STALE_AFTER_MS) || !["mock", "delayed", "live"].includes(metadata.mode)) return "error";
+  if (!Object.hasOwn(STALE_AFTER_MS, metadata.timeframe) || !["mock", "delayed", "live"].includes(metadata.mode)) return "error";
   if (metadata.isStale || now - stamp > STALE_AFTER_MS[metadata.timeframe]) return "stale";
   return metadata.mode;
+}
+
+/** Shared view-state decision: errors outrank loading, neither can imply live data. */
+export function resolveDataStatus(metadata: MarketDataMetadata | undefined, now: number | null, loading = false, error?: string): DataStatus | "loading" {
+  if (error) return "error";
+  if (loading || now === null) return "loading";
+  return getDataStatus(metadata, now);
 }
 
 export function canIssueFreshSignal(metadata?: MarketDataMetadata, now = Date.now()): boolean {
@@ -34,6 +42,9 @@ export function mockMetadata(timeframe: MarketDataMetadata["timeframe"] = "quote
 export function historyMetadata(metadata: MarketDataMetadata | undefined, timeframe: MarketTimeframe, bars: readonly OhlcvBar[]): MarketDataMetadata | undefined {
   const last = bars.at(-1);
   if (!metadata || !last) return undefined;
+  if (!Number.isFinite(Date.parse(metadata.asOf)) || !Number.isFinite(Date.parse(last.time))) {
+    return { ...metadata, timeframe, isStale: true };
+  }
   let asOf = metadata.asOf;
   if (timeframe !== "daily") {
     const periodEnd = new Date(`${last.time}T00:00:00Z`);
@@ -46,7 +57,8 @@ export function historyMetadata(metadata: MarketDataMetadata | undefined, timefr
       asOf = new Date(Math.min(periodEnd.getTime(), Date.parse(metadata.asOf))).toISOString();
     }
   }
-  const next: MarketDataMetadata = { ...metadata, timeframe, asOf };
+  // A quote's calendar-age flag is not the weekly/monthly history's age flag.
+  const next: MarketDataMetadata = { ...metadata, timeframe, asOf, isStale: metadata.timeframe === timeframe ? metadata.isStale : false };
   return { ...next, isStale: getDataStatus(next) === "stale" };
 }
 
@@ -65,6 +77,7 @@ export function validateHistory(history: MarketHistory): MarketHistory {
   let previous = "";
   for (const bar of history.bars) {
     if (bar.time <= previous || !/^\d{4}-\d{2}-\d{2}$/.test(bar.time) || !Number.isFinite(Date.parse(bar.time)) ||
+      Date.parse(bar.time) > Date.parse(history.metadata.asOf) ||
       ![bar.open, bar.high, bar.low, bar.close, bar.volume].every(Number.isFinite) ||
       bar.low <= 0 || bar.volume < 0 || bar.high < Math.max(bar.open, bar.close) || bar.low > Math.min(bar.open, bar.close)) throw new Error("Invalid OHLCV history.");
     previous = bar.time;

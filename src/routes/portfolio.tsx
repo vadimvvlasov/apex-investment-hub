@@ -5,6 +5,7 @@ import { Check, Download, ShieldCheck, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { DecisionAlertsPanel } from "@/components/DecisionAlertsPanel";
+import { DataProvenance } from "@/components/DataProvenance";
 import { PositionSizingCalculator } from "@/components/PositionSizingCalculator";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -134,6 +135,7 @@ function PositionRow({
       <TableCell className="text-right num">
         <p className="font-medium text-foreground">{formatCurrency(position.currentPrice)}</p>
         <p className="text-xs text-muted-foreground">In {formatCurrency(position.entryPrice)}</p>
+        <DataProvenance metadata={position.dataMetadata} compact />
       </TableCell>
       <TableCell className="text-right num text-muted-foreground">
         {formatCurrency(position.initialStopLoss)}
@@ -330,6 +332,7 @@ function PortfolioPage() {
         isAcknowledging={acknowledgeRegimeMutation.isPending}
       />
 
+      <DataProvenance metadata={portfolio.dataMetadata} />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-4">
         <div className="ledger-panel p-4">
           <p className="text-xs text-muted-foreground">Active Positions (Target 5–10)</p>

@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { TradingViewChart } from "@/components/TradingViewChart";
+import { DataProvenance } from "@/components/DataProvenance";
 import { downloadTextFile, formatCompactUsd, formatCurrency, formatPct } from "@/lib/format";
 import {
   exportCandidatesToCsv,
@@ -127,6 +128,9 @@ export function CandidateDrawer({
               {formatCurrency(candidate.price)} ({formatPct(candidate.changePct)})
             </span>
           </SheetDescription>
+          <DataProvenance metadata={candidate.dataMetadata} />
+          <p className="text-xs text-sideways">Experimental setup · breakout and watchlist approval do not confirm 4PS entry</p>
+          {candidate.technical.freshSignalEligible === false && <p className="text-xs text-bear">Fresh market signal unavailable · historical setup only</p>}
         </SheetHeader>
 
         <div className="mt-4 space-y-5 pb-6">
@@ -134,6 +138,8 @@ export function CandidateDrawer({
             symbol={candidate.symbol}
             dailyBars={candidate.dailyBars}
             weeklyBars={candidate.weeklyBars}
+            monthlyBars={candidate.monthlyBars}
+            metadata={candidate.dataMetadata}
             height={280}
             direction={candidate.technical.direction}
             priceLines={[

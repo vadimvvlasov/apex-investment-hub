@@ -13,6 +13,8 @@ import {
   INITIAL_POSITIONS,
   buildMarketRegimeSnapshot,
 } from "./mockData";
+import { aggregateClosedBars, calculateMovingAverages, stripIndicators } from "./indicators";
+import { historyMetadata, mockMetadata, MOCK_DATA_AS_OF, validateHistory, validateQuote } from "./marketData";
 import type {
   AccountSettings,
   ApexLedgerService,
@@ -20,6 +22,7 @@ import type {
   DecisionAlert,
   MarketRegimeSnapshot,
   MarketRegimeState,
+  MarketDataProvider,
   NewPositionInput,
   PortfolioPosition,
   PortfolioSnapshot,
@@ -33,6 +36,7 @@ const STORAGE_KEY = "apexledger.mock.state.v1";
 
 interface PersistedMockState {
   initialized: true;
+  dataVersion: number;
   regimeState: MarketRegimeState;
   previousRegimeState: MarketRegimeState | null;
   regimeChangedAt: string | null;
@@ -46,6 +50,7 @@ interface PersistedMockState {
 function cloneDefaultState(): PersistedMockState {
   return {
     initialized: true,
+    dataVersion: 2,
     regimeState: "bull",
     previousRegimeState: null,
     regimeChangedAt: null,
@@ -53,12 +58,37 @@ function cloneDefaultState(): PersistedMockState {
     scanCounter: 1,
     candidates: structuredClone(INITIAL_CANDIDATES),
     settings: { ...INITIAL_ACCOUNT_SETTINGS },
-    positions: structuredClone(INITIAL_POSITIONS),
+    positions: structuredClone(INITIAL_POSITIONS).map((position) => ({ ...position, dataMetadata: mockMetadata() })),
   };
 }
 
 export class MockApexLedgerService implements ApexLedgerService {
   readonly mode = "mock" as const;
+  readonly marketData: MarketDataProvider = {
+    getQuote: async (symbol) => {
+      this.ensureHydrated();
+      const normalized = symbol.trim().toUpperCase();
+      if (normalized === "SPX") {
+        const regime = await this.getMarketRegime();
+        return validateQuote({ symbol: normalized, price: regime.daily.price, metadata: mockMetadata() });
+      }
+      const candidate = this.state.candidates.find((item) => item.symbol === normalized);
+      const position = this.state.positions.find((item) => item.symbol === normalized);
+      if (!candidate && !position) throw new Error(`No demo quote for ${normalized}.`);
+      return validateQuote({ symbol: normalized, price: candidate?.price ?? position?.currentPrice ?? 0,
+        metadata: candidate?.dataMetadata ?? position?.dataMetadata ?? mockMetadata() });
+    },
+    getOhlcv: async (symbol, timeframe) => {
+      this.ensureHydrated();
+      const normalized = symbol.trim().toUpperCase();
+      const dataset = normalized === "SPX" ? await this.getMarketRegime() : await this.getCandidate(normalized);
+      if (!dataset) throw new Error(`No demo history for ${normalized}.`);
+      const bars = timeframe === "daily" ? dataset.dailyBars : timeframe === "weekly" ? dataset.weeklyBars : dataset.monthlyBars ?? [];
+      const metadata = historyMetadata(dataset.dataMetadata, timeframe, bars);
+      if (!metadata) throw new Error(`No ${timeframe} history for ${normalized}.`);
+      return validateHistory({ symbol: normalized, bars: stripIndicators(bars), metadata });
+    },
+  };
   private state: PersistedMockState;
   private readonly storage: Storage | null;
   private hydrated = false;
@@ -104,19 +134,32 @@ export class MockApexLedgerService implements ApexLedgerService {
       }
       return {
         initialized: true,
+        dataVersion: 2,
         regimeState: parsed.regimeState ?? "bull",
         previousRegimeState: parsed.previousRegimeState ?? null,
         regimeChangedAt: parsed.regimeChangedAt ?? null,
         lastScanAt: parsed.lastScanAt ?? "2026-11-27T21:15:00.000Z",
         scanCounter: parsed.scanCounter ?? 1,
-        candidates: parsed.candidates,
+        candidates: parsed.candidates.map((candidate) => {
+          const seed = INITIAL_CANDIDATES.find((item) => item.symbol === candidate.symbol);
+          const existing = stripIndicators(candidate.dailyBars ?? []);
+          const firstDate = existing[0]?.time;
+          const prefix = parsed.dataVersion === 2 || !seed ? [] : seed.dailyBars.filter((bar) => !firstDate || bar.time < firstDate);
+          const rawDaily = stripIndicators([...prefix, ...existing]);
+          const dailyBars = calculateMovingAverages(rawDaily);
+          const weeklyBars = calculateMovingAverages(aggregateClosedBars(rawDaily, "weekly", MOCK_DATA_AS_OF));
+          const monthlyBars = stripIndicators(aggregateClosedBars(rawDaily, "monthly", MOCK_DATA_AS_OF));
+          return { ...candidate, technical: { ...candidate.technical, freshSignalEligible: false }, dailyBars, weeklyBars, monthlyBars, dataMetadata: mockMetadata() };
+        }),
         settings: {
           accountEquity: parsed.settings?.accountEquity ?? INITIAL_ACCOUNT_SETTINGS.accountEquity,
           defaultRiskPct: parsed.settings?.defaultRiskPct ?? DEFAULT_RISK_PCT,
           targetMinPositions: parsed.settings?.targetMinPositions ?? TARGET_MIN_POSITIONS,
           targetMaxPositions: parsed.settings?.targetMaxPositions ?? TARGET_MAX_POSITIONS,
         },
-        positions: Array.isArray(parsed.positions) ? parsed.positions : [],
+        positions: Array.isArray(parsed.positions) ? parsed.positions.map((position) => ({
+          ...position, dataMetadata: position.dataMetadata ?? mockMetadata(),
+        })) : [],
       };
     } catch {
       return cloneDefaultState();
@@ -126,7 +169,11 @@ export class MockApexLedgerService implements ApexLedgerService {
   private persist(): void {
     if (!this.storage) return;
     try {
-      this.storage.setItem(STORAGE_KEY, JSON.stringify(this.state));
+      // Persist raw OHLCV only; indicators are derived again when reading storage.
+      this.storage.setItem(STORAGE_KEY, JSON.stringify({ ...this.state, candidates: this.state.candidates.map((candidate) => ({
+        ...candidate, dailyBars: stripIndicators(candidate.dailyBars),
+        weeklyBars: stripIndicators(candidate.weeklyBars), monthlyBars: stripIndicators(candidate.monthlyBars ?? []),
+      })) }));
     } catch {
       // Ignore storage quota errors in restricted browser contexts
     }
@@ -174,15 +221,7 @@ export class MockApexLedgerService implements ApexLedgerService {
     this.ensureHydrated();
     this.state.scanCounter += 1;
     this.state.lastScanAt = new Date().toISOString();
-    // Apply subtle deterministic EOD price tick on active positions to reflect fresh market close
-    const sign = this.state.scanCounter % 2 === 0 ? 1 : -1;
-    this.state.positions = this.state.positions.map((p, idx) => {
-      const deltaPct = ((idx + 1) * 0.0025) * sign;
-      return {
-        ...p,
-        currentPrice: Number(Math.max(1, p.currentPrice * (1 + deltaPct)).toFixed(2)),
-      };
-    });
+    // Re-run analysis only: neither prices nor the dataset as-of time are refreshed.
     this.persist();
     const [regime, screener] = await Promise.all([
       this.getMarketRegime(),
@@ -235,6 +274,7 @@ export class MockApexLedgerService implements ApexLedgerService {
       regime,
       funnel: this.computeFunnel(),
       candidates: structuredClone(list),
+      dataMetadata: mockMetadata(),
     };
   }
 
@@ -292,6 +332,7 @@ export class MockApexLedgerService implements ApexLedgerService {
     return {
       settings: { ...this.state.settings },
       positions: structuredClone(this.state.positions),
+      dataMetadata: mockMetadata(),
     };
   }
 
@@ -350,6 +391,7 @@ export class MockApexLedgerService implements ApexLedgerService {
       initialStopLoss: Number(input.initialStopLoss.toFixed(2)),
       trailingStop: Number((input.trailingStop ?? input.initialStopLoss).toFixed(2)),
       notes: input.notes?.trim() ?? "",
+      dataMetadata: { ...mockMetadata("quote", new Date().toISOString()), source: "Manual simulated entry" },
     };
 
     this.state.positions = [position, ...this.state.positions];

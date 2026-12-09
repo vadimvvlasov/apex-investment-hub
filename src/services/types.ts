@@ -127,6 +127,7 @@ export interface TechnicalSetup {
   volumeRatio: number; // current vol / 50d avg vol
   distanceToBreakoutPct: number;
   volumeProfile?: VolumeProfile;
+  freshSignalEligible?: boolean;
 }
 
 export interface ManualChecklistState {

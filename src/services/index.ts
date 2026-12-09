@@ -1,12 +1,17 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { MockApexLedgerService } from "./mockService";
+import { aggregateClosedBars, calculateMovingAverages, stripIndicators } from "./indicators";
+import { canIssueFreshSignal, getDataStatus, validateHistory, validateQuote } from "./marketData";
 import type {
   AccountSettings,
   ApexLedgerService,
   CandidateReviewUpdate,
   DecisionAlert,
   MarketRegimeSnapshot,
+  MarketDataProvider,
+  MarketQuote,
+  MarketHistory,
   NewPositionInput,
   PortfolioPosition,
   PortfolioSnapshot,
@@ -17,6 +22,8 @@ import type {
 
 export * from "./types";
 export * from "./domain";
+export * from "./indicators";
+export * from "./marketData";
 export { MockApexLedgerService } from "./mockService";
 
 /**
@@ -26,6 +33,18 @@ export { MockApexLedgerService } from "./mockService";
  */
 export class HttpApexLedgerService implements ApexLedgerService {
   readonly mode = "http" as const;
+  readonly marketData: MarketDataProvider = {
+    getQuote: async (symbol) => {
+      const quote = validateQuote(await this.request<MarketQuote>(`/api/market-data/${encodeURIComponent(symbol)}/quote`));
+      if (quote.symbol.toUpperCase() !== symbol.toUpperCase()) throw new Error("Provider returned the wrong quote symbol.");
+      return quote;
+    },
+    getOhlcv: async (symbol, timeframe) => {
+      const history = validateHistory(await this.request<MarketHistory>(`/api/market-data/${encodeURIComponent(symbol)}/ohlcv?timeframe=${timeframe}`));
+      if (history.symbol.toUpperCase() !== symbol.toUpperCase() || history.metadata.timeframe !== timeframe) throw new Error("Provider returned the wrong history symbol or timeframe.");
+      return { ...history, bars: stripIndicators(history.bars) };
+    },
+  };
   private readonly baseUrl: string;
 
   constructor(baseUrl: string) {
@@ -44,15 +63,19 @@ export class HttpApexLedgerService implements ApexLedgerService {
     return (await res.json()) as T;
   }
 
-  getMarketRegime(): Promise<MarketRegimeSnapshot> {
-    return this.request<MarketRegimeSnapshot>("/api/regime");
+  async getMarketRegime(): Promise<MarketRegimeSnapshot> {
+    const snapshot = await this.request<MarketRegimeSnapshot>("/api/regime");
+    return this.prepareRegime(snapshot);
   }
 
-  triggerEodScan(): Promise<{ regime: MarketRegimeSnapshot; screener: ScreenerSnapshot }> {
-    return this.request("/api/scan/eod", { method: "POST" });
+  async triggerEodScan(): Promise<{ regime: MarketRegimeSnapshot; screener: ScreenerSnapshot }> {
+    const result = await this.request<{ regime: MarketRegimeSnapshot; screener: ScreenerSnapshot }>("/api/scan/eod", { method: "POST" });
+    return { regime: this.prepareRegime(result.regime), screener: {
+      ...result.screener, candidates: result.screener.candidates.map((item) => this.prepareCandidate(item)),
+    } };
   }
 
-  getScreenerSnapshot(filters?: ScreenerFilters): Promise<ScreenerSnapshot> {
+  async getScreenerSnapshot(filters?: ScreenerFilters): Promise<ScreenerSnapshot> {
     const params = new URLSearchParams();
     if (filters) {
       for (const [k, v] of Object.entries(filters)) {
@@ -60,18 +83,45 @@ export class HttpApexLedgerService implements ApexLedgerService {
       }
     }
     const qs = params.toString();
-    return this.request<ScreenerSnapshot>(`/api/screener${qs ? `?${qs}` : ""}`);
+    const snapshot = await this.request<ScreenerSnapshot>(`/api/screener${qs ? `?${qs}` : ""}`);
+    return { ...snapshot, candidates: snapshot.candidates.map((item) => this.prepareCandidate(item)) };
   }
 
-  getCandidate(symbol: string): Promise<StockCandidate | null> {
-    return this.request<StockCandidate | null>(`/api/candidates/${encodeURIComponent(symbol)}`);
+  async getCandidate(symbol: string): Promise<StockCandidate | null> {
+    const item = await this.request<StockCandidate | null>(`/api/candidates/${encodeURIComponent(symbol)}`);
+    return item ? this.prepareCandidate(item) : null;
   }
 
-  updateCandidateReview(symbol: string, update: CandidateReviewUpdate): Promise<StockCandidate> {
-    return this.request<StockCandidate>(`/api/candidates/${encodeURIComponent(symbol)}/review`, {
+  private prepareCandidate(item: StockCandidate): StockCandidate {
+    const status = getDataStatus(item.dataMetadata);
+    return { ...item, technical: { ...item.technical,
+      freshSignalEligible: canIssueFreshSignal(item.dataMetadata),
+    }, ...(item.dataMetadata ? { dataMetadata: { ...item.dataMetadata, isStale: status === "stale" } } : {}), dailyBars: calculateMovingAverages(item.dailyBars),
+      weeklyBars: calculateMovingAverages(item.weeklyBars),
+      monthlyBars: item.dataMetadata ? aggregateClosedBars(item.dailyBars, "monthly", item.dataMetadata.asOf) : [],
+    };
+  }
+
+  private prepareRegime(snapshot: MarketRegimeSnapshot): MarketRegimeSnapshot {
+    const dailyBars = calculateMovingAverages(snapshot.dailyBars);
+    const weeklyBars = calculateMovingAverages(snapshot.weeklyBars);
+    const dailyLast = dailyBars.at(-1);
+    const weeklyLast = weeklyBars.at(-1);
+    return { ...snapshot, dailyBars, weeklyBars,
+      monthlyBars: snapshot.dataMetadata ? stripIndicators(aggregateClosedBars(snapshot.dailyBars, "monthly", snapshot.dataMetadata.asOf)) : [],
+      daily: { ...snapshot.daily, price: dailyLast?.close ?? snapshot.daily.price,
+        ma50: dailyLast?.ma50 ?? Number.NaN, ma200: dailyLast?.ma200 ?? Number.NaN },
+      weekly: { ...snapshot.weekly, price: weeklyLast?.close ?? snapshot.weekly.price,
+        ma50: weeklyLast?.ma50 ?? Number.NaN, ma200: weeklyLast?.ma200 ?? Number.NaN },
+    };
+  }
+
+  async updateCandidateReview(symbol: string, update: CandidateReviewUpdate): Promise<StockCandidate> {
+    const result = await this.request<StockCandidate>(`/api/candidates/${encodeURIComponent(symbol)}/review`, {
       method: "PATCH",
       body: JSON.stringify(update),
     });
+    return this.prepareCandidate(result);
   }
 
   getDecisionAlerts(): Promise<DecisionAlert[]> {

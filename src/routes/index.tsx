@@ -5,6 +5,7 @@ import { toast } from "sonner";
 
 import { DecisionAlertsPanel } from "@/components/DecisionAlertsPanel";
 import { TradingViewChart } from "@/components/TradingViewChart";
+import { DataProvenance } from "@/components/DataProvenance";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useStorageHydration } from "@/hooks/use-storage-hydration";
@@ -67,11 +68,11 @@ function TimeframeCard({ signal }: { signal: TimeframeSignal }) {
         </div>
         <div>
           <p className="text-muted-foreground">50 MA</p>
-          <p className="num font-medium text-foreground">{signal.ma50.toFixed(2)}</p>
+          <p className="num font-medium text-foreground">{Number.isFinite(signal.ma50) ? signal.ma50.toFixed(2) : "Unavailable"}</p>
         </div>
         <div>
           <p className="text-muted-foreground">200 MA</p>
-          <p className="num font-medium text-foreground">{signal.ma200.toFixed(2)}</p>
+          <p className="num font-medium text-foreground">{Number.isFinite(signal.ma200) ? signal.ma200.toFixed(2) : "Unavailable"}</p>
         </div>
       </div>
       <p className="text-xs text-muted-foreground">
@@ -138,7 +139,7 @@ function OverviewPage() {
       <section className="ledger-panel p-5 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1.5">
-            <p className="ledger-eyebrow">Module 1 · Market Regime Engine (S&P 500)</p>
+            <p className="ledger-eyebrow">Module 1 · {regime.isSimulatedScenario ? "Selected S&P 500 scenario" : "Market Regime Engine (S&P 500)"}</p>
             <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-2xl font-bold tracking-tight text-foreground">
                 {regime.headline}
@@ -179,6 +180,8 @@ function OverviewPage() {
               symbol="SPX"
               dailyBars={regime.dailyBars}
               weeklyBars={regime.weeklyBars}
+              monthlyBars={regime.monthlyBars}
+              metadata={regime.dataMetadata}
               height={310}
             />
           </div>
@@ -276,6 +279,7 @@ function OverviewPage() {
               Manage Portfolio
             </Link>
           </div>
+          <DataProvenance metadata={portfolio.dataMetadata} />
           <div className="grid grid-cols-2 gap-3">
             <div className="rounded-md bg-surface p-3">
               <p className="text-xs text-muted-foreground">Active Slots</p>

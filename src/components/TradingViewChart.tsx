@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import type { OhlcvBar, TradeDirection } from "@/services";
+import { DataProvenance } from "@/components/DataProvenance";
+import { historyMetadata, type MarketDataMetadata, type MarketTimeframe, type OhlcvBar, type TradeDirection } from "@/services";
 
 interface PriceLineOverlay {
   price: number;
@@ -12,8 +13,10 @@ interface TradingViewChartProps {
   symbol: string;
   dailyBars: OhlcvBar[];
   weeklyBars: OhlcvBar[];
+  monthlyBars?: OhlcvBar[] | undefined;
+  metadata?: MarketDataMetadata | undefined;
   height?: number;
-  defaultTimeframe?: "daily" | "weekly";
+  defaultTimeframe?: MarketTimeframe;
   direction?: TradeDirection;
   priceLines?: PriceLineOverlay[];
 }
@@ -22,14 +25,17 @@ export function TradingViewChart({
   symbol,
   dailyBars,
   weeklyBars,
+  monthlyBars = [],
+  metadata,
   height = 320,
   defaultTimeframe = "daily",
   direction = "long",
   priceLines = [],
 }: TradingViewChartProps) {
-  const [timeframe, setTimeframe] = useState<"daily" | "weekly">(defaultTimeframe);
+  const [timeframe, setTimeframe] = useState<MarketTimeframe>(defaultTimeframe);
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const bars = timeframe === "daily" ? dailyBars : weeklyBars;
+  const bars = timeframe === "daily" ? dailyBars : timeframe === "weekly" ? weeklyBars : monthlyBars;
+  const dataMetadata = historyMetadata(metadata, timeframe, bars);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -41,31 +47,46 @@ export function TradingViewChart({
     void import("lightweight-charts").then((lw) => {
       if (disposed || !el) return;
 
+      // Convert semantic CSS tokens to RGB for the chart library's color parser.
+      const styles = getComputedStyle(document.documentElement);
+      const canvas = document.createElement("canvas");
+      canvas.width = 1;
+      canvas.height = 1;
+      const context = canvas.getContext("2d");
+      if (!context) return;
+      const color = (token: string, opacity = 1) => {
+        context.clearRect(0, 0, 1, 1);
+        context.fillStyle = styles.getPropertyValue(`--${token}`).trim();
+        context.fillRect(0, 0, 1, 1);
+        const pixel = context.getImageData(0, 0, 1, 1).data;
+        return `rgba(${pixel[0]}, ${pixel[1]}, ${pixel[2]}, ${opacity * ((pixel[3] ?? 255) / 255)})`;
+      };
+
       const chart = lw.createChart(el, {
         width: el.clientWidth || 640,
         height,
         layout: {
-          background: { type: lw.ColorType.Solid, color: "#ffffff" },
-          textColor: "#475569",
+          background: { type: lw.ColorType.Solid, color: color("card") },
+          textColor: color("muted-foreground"),
           fontFamily: "IBM Plex Mono, ui-monospace, monospace",
           fontSize: 11,
         },
         grid: {
-          vertLines: { color: "#eef2f6" },
-          horzLines: { color: "#eef2f6" },
+          vertLines: { color: color("border", 0.4) },
+          horzLines: { color: color("border", 0.4) },
         },
-        rightPriceScale: { borderColor: "#e2e8f0" },
-        timeScale: { borderColor: "#e2e8f0", timeVisible: false },
+        rightPriceScale: { borderColor: color("border") },
+        timeScale: { borderColor: color("border"), timeVisible: false },
         crosshair: { mode: 1 },
       });
 
       const candleSeries = chart.addSeries(lw.CandlestickSeries, {
-        upColor: "#14866d",
-        downColor: "#c93b2b",
-        borderUpColor: "#14866d",
-        borderDownColor: "#c93b2b",
-        wickUpColor: "#14866d",
-        wickDownColor: "#c93b2b",
+        upColor: color("bull"),
+        downColor: color("bear"),
+        borderUpColor: color("bull"),
+        borderDownColor: color("bear"),
+        wickUpColor: color("bull"),
+        wickDownColor: color("bear"),
       });
 
       candleSeries.setData(
@@ -95,50 +116,41 @@ export function TradingViewChart({
           const ratio = averageVolume > 0 ? b.volume / averageVolume : 1;
           const isSpike = ratio >= 1.5;
           const isDryUp = ratio <= 0.75;
-          const color = isSpike
+          const volumeColor = isSpike
             ? direction === "short"
-              ? "rgba(201, 59, 43, 0.78)"
-              : "rgba(20, 134, 109, 0.78)"
+              ? color("bear", 0.78)
+              : color("bull", 0.78)
             : isDryUp
-              ? "rgba(180, 123, 30, 0.58)"
+              ? color("sideways", 0.58)
               : b.close >= b.open
-                ? "rgba(20, 134, 109, 0.28)"
-                : "rgba(201, 59, 43, 0.28)";
-          return { time: b.time, value: b.volume, color };
+                ? color("bull", 0.28)
+                : color("bear", 0.28);
+          return { time: b.time, value: b.volume, color: volumeColor };
         }),
       );
 
-      const ma50Data = bars
-        .filter((b): b is OhlcvBar & { ma50: number } => typeof b.ma50 === "number")
-        .map((b) => ({ time: b.time, value: b.ma50 }));
-      if (ma50Data.length > 0) {
-        const ma50Series = chart.addSeries(lw.LineSeries, {
-          color: "#224d8c",
+      const averages = timeframe === "daily" ? ["ma20", "ma50", "ma200"] as const :
+        timeframe === "weekly" ? ["ma50", "ma200"] as const : [];
+      for (const key of averages) {
+        const data = bars.flatMap((bar) => {
+          const value = bar[key];
+          return value !== undefined && Number.isFinite(value) ? [{ time: bar.time, value }] : [];
+        });
+        if (data.length === 0) continue;
+        const series = chart.addSeries(lw.LineSeries, {
+          color: color(key === "ma20" ? "chart-5" : key === "ma50" ? "primary" : "sideways"),
           lineWidth: 2,
+          lineStyle: key === "ma200" ? lw.LineStyle.Dashed : lw.LineStyle.Solid,
           priceLineVisible: false,
           lastValueVisible: false,
         });
-        ma50Series.setData(ma50Data);
+        series.setData(data);
       }
 
-      const ma200Data = bars
-        .filter((b): b is OhlcvBar & { ma200: number } => typeof b.ma200 === "number")
-        .map((b) => ({ time: b.time, value: b.ma200 }));
-      if (ma200Data.length > 0) {
-        const ma200Series = chart.addSeries(lw.LineSeries, {
-          color: "#b47b1e",
-          lineWidth: 2,
-          lineStyle: lw.LineStyle.Dashed,
-          priceLineVisible: false,
-          lastValueVisible: false,
-        });
-        ma200Series.setData(ma200Data);
-      }
-
-      for (const line of priceLines) {
+      for (const line of timeframe === "monthly" ? [] : priceLines) {
         candleSeries.createPriceLine({
           price: line.price,
-          color: line.tone === "breakout" ? "#14866d" : "#c93b2b",
+          color: color(line.tone === "breakout" ? "bull" : "bear"),
           lineWidth: 1,
           lineStyle: lw.LineStyle.Dotted,
           axisLabelVisible: true,
@@ -146,7 +158,8 @@ export function TradingViewChart({
         });
       }
 
-      chart.timeScale().fitContent();
+      if (timeframe === "monthly") chart.timeScale().fitContent();
+      else chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - 110), to: bars.length + 2 });
 
       const observer = new ResizeObserver((entries) => {
         const entry = entries[0];
@@ -166,19 +179,22 @@ export function TradingViewChart({
       disposed = true;
       cleanup?.();
     };
-  }, [bars, direction, height, priceLines]);
+  }, [bars, direction, height, priceLines, timeframe]);
 
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3 text-xs text-muted-foreground">
           <span className="num font-semibold text-foreground">{symbol}</span>
-          <span className="inline-flex items-center gap-1">
-            <span className="h-0.5 w-3 bg-primary inline-block" /> 50 MA
+          {timeframe === "daily" && <span className="inline-flex items-center gap-1">
+            <span className="h-0.5 w-3 bg-chart-5 inline-block" /> SMA20
+          </span>}
+          {timeframe !== "monthly" && <><span className="inline-flex items-center gap-1">
+            <span className="h-0.5 w-3 bg-primary inline-block" /> SMA50
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="h-0.5 w-3 border-t-2 border-dashed border-sideways inline-block" /> 200 MA
-          </span>
+            <span className="h-0.5 w-3 border-t-2 border-dashed border-sideways inline-block" /> SMA200
+          </span></>}
           <span className="inline-flex items-center gap-1">
             <span className="h-2 w-2 rounded-sm bg-sideways/70 inline-block" /> Volume dry-up
           </span>
@@ -208,11 +224,19 @@ export function TradingViewChart({
           >
             Weekly
           </Button>
+          <Button type="button" size="sm" variant={timeframe === "monthly" ? "default" : "ghost"}
+            className="h-6 px-2.5 text-xs" onClick={() => setTimeframe("monthly")}>
+            Monthly
+          </Button>
         </div>
       </div>
+      <DataProvenance metadata={dataMetadata} />
+      {timeframe === "monthly" && <p className="text-xs text-sideways">Closed monthly history · 4PS phases not yet classified</p>}
+      {timeframe !== "monthly" && bars.length < 200 && <p className="text-xs text-sideways">SMA200 unavailable · {bars.length}/200 bars</p>}
+      {bars.length === 0 && <p role="status" className="text-sm text-muted-foreground">No closed {timeframe} history available</p>}
       <div
         ref={containerRef}
-        aria-label={`${symbol} ${timeframe} TradingView price chart`}
+        aria-label={`${symbol} ${timeframe} price chart`}
         className="w-full overflow-hidden rounded-md border border-border bg-card"
         style={{ height }}
       />
