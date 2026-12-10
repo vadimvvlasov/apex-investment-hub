@@ -108,23 +108,9 @@ export function TradingViewChart({
       });
       volumeSeries.setData(
         bars.map((b, index) => {
-          const referenceBars = bars.slice(Math.max(0, index - 50), index);
-          const averageVolume =
-            referenceBars.length > 0
-              ? referenceBars.reduce((sum, bar) => sum + bar.volume, 0) / referenceBars.length
-              : 0;
-          const ratio = averageVolume > 0 ? b.volume / averageVolume : 1;
-          const isSpike = ratio >= 1.5;
-          const isDryUp = ratio <= 0.75;
-          const volumeColor = isSpike
-            ? direction === "short"
-              ? color("bear", 0.78)
-              : color("bull", 0.78)
-            : isDryUp
-              ? color("sideways", 0.58)
-              : b.close >= b.open
-                ? color("bull", 0.28)
-                : color("bear", 0.28);
+          // No dry-up/spike colouring: those rules are undecided (D-003).
+          void index;
+          const volumeColor = b.close >= b.open ? color("bull", 0.28) : color("bear", 0.28);
           return { time: b.time, value: b.volume, color: volumeColor };
         }),
       );
@@ -195,17 +181,12 @@ export function TradingViewChart({
           <span className="inline-flex items-center gap-1">
             <span className="h-0.5 w-3 border-t-2 border-dashed border-sideways inline-block" /> SMA200
           </span></>}
-          <span className="inline-flex items-center gap-1">
-            <span className="h-2 w-2 rounded-sm bg-sideways/70 inline-block" /> Volume dry-up
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span
-              className={`h-2 w-2 rounded-sm inline-block ${direction === "short" ? "bg-bear" : "bg-bull"}`}
-            />
-            ≥1.5x spike
-          </span>
         </div>
         <div className="inline-flex rounded-md border border-border bg-surface p-0.5">
+          <Button type="button" size="sm" variant={timeframe === "monthly" ? "default" : "ghost"}
+            className="h-6 px-2.5 text-xs" onClick={() => setTimeframe("monthly")}>
+            Monthly
+          </Button>
           <Button
             type="button"
             size="sm"
@@ -223,10 +204,6 @@ export function TradingViewChart({
             onClick={() => setTimeframe("weekly")}
           >
             Weekly
-          </Button>
-          <Button type="button" size="sm" variant={timeframe === "monthly" ? "default" : "ghost"}
-            className="h-6 px-2.5 text-xs" onClick={() => setTimeframe("monthly")}>
-            Monthly
           </Button>
         </div>
       </div>

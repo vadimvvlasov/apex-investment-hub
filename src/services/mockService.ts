@@ -13,13 +13,17 @@ import {
   INITIAL_POSITIONS,
   buildMarketRegimeSnapshot,
 } from "./mockData";
+import { appendReview, summarizeDataHealth, unavailableHealth } from "@/domain";
 import { aggregateClosedBars, calculateMovingAverages, stripIndicators } from "./indicators";
 import { historyMetadata, mockMetadata, MOCK_DATA_AS_OF, validateHistory, validateQuote } from "./marketData";
 import type {
   AccountSettings,
   ApexLedgerService,
   CandidateReviewUpdate,
+  DataHealthRow,
   DecisionAlert,
+  ManualReviewEntry,
+  ManualReviewInput,
   MarketRegimeSnapshot,
   MarketRegimeState,
   MarketDataProvider,
@@ -33,6 +37,8 @@ import type {
 } from "./types";
 
 const STORAGE_KEY = "apexledger.mock.state.v1";
+/** Manual reviews live apart from computed/market data and are append-only. */
+const REVIEW_STORAGE_KEY = "apexledger.manualReviews.v1";
 
 interface PersistedMockState {
   initialized: true;
@@ -74,9 +80,10 @@ export class MockApexLedgerService implements ApexLedgerService {
       }
       const candidate = this.state.candidates.find((item) => item.symbol === normalized);
       const position = this.state.positions.find((item) => item.symbol === normalized);
-      if (!candidate && !position) throw new Error(`No demo quote for ${normalized}.`);
-      return validateQuote({ symbol: normalized, price: candidate?.price ?? position?.currentPrice ?? 0,
-        metadata: candidate?.dataMetadata ?? position?.dataMetadata ?? mockMetadata() });
+      const price = candidate?.price ?? position?.currentPrice;
+      const metadata = candidate?.dataMetadata ?? position?.dataMetadata;
+      if (price === undefined || !metadata) throw new Error(`No quote with provenance for ${normalized}.`);
+      return validateQuote({ symbol: normalized, price, metadata });
     },
     getOhlcv: async (symbol, timeframe) => {
       this.ensureHydrated();
@@ -188,7 +195,7 @@ export class MockApexLedgerService implements ApexLedgerService {
       regime === "sideways"
         ? []
         : eligible.filter((c) =>
-            regime === "bull" ? c.technical.direction === "long" : c.technical.direction === "short",
+            c.technical.direction === "long",
           );
     const watchlistCount = regimeMatched.filter((c) => c.reviewStatus === "watchlist").length;
 
@@ -241,7 +248,8 @@ export class MockApexLedgerService implements ApexLedgerService {
     } else if (regime === "bull") {
       list = list.filter((c) => c.technical.direction === "long");
     } else if (regime === "bear") {
-      list = list.filter((c) => c.technical.direction === "short");
+      // Short side not approved (D-013): bear keeps the long list for review only.
+      list = list.filter((c) => c.technical.direction === "long");
     }
 
     if (filters?.stage && filters.stage !== "all") {
@@ -421,5 +429,46 @@ export class MockApexLedgerService implements ApexLedgerService {
     this.ensureHydrated();
     this.state.positions = this.state.positions.filter((p) => p.id !== positionId);
     this.persist();
+  }
+
+  private readReviews(): ManualReviewEntry[] {
+    if (!this.storage) return this.memoryReviews;
+    try {
+      const parsed: unknown = JSON.parse(this.storage.getItem(REVIEW_STORAGE_KEY) ?? "[]");
+      return Array.isArray(parsed) ? (parsed as ManualReviewEntry[]) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private memoryReviews: ManualReviewEntry[] = [];
+
+  async getManualReviews(symbol?: string): Promise<ManualReviewEntry[]> {
+    const all = this.readReviews();
+    const s = symbol?.toUpperCase();
+    return structuredClone(s ? all.filter((e) => e.symbol === s) : all);
+  }
+
+  async appendManualReview(input: ManualReviewInput): Promise<ManualReviewEntry> {
+    const now = new Date().toISOString();
+    const next = appendReview(this.readReviews(), input, now, `rev-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+    if (this.storage) this.storage.setItem(REVIEW_STORAGE_KEY, JSON.stringify(next));
+    else this.memoryReviews = next;
+    const entry = next.at(-1);
+    if (!entry) throw new Error("Review was not stored.");
+    return structuredClone(entry);
+  }
+
+  async getDataHealth(): Promise<DataHealthRow[]> {
+    this.ensureHydrated();
+    const symbols = ["SPX", ...this.state.candidates.map((c) => c.symbol)];
+    return Promise.all(symbols.map(async (symbol) => {
+      try {
+        const history = await this.marketData.getOhlcv(symbol, "daily");
+        return summarizeDataHealth(symbol, history.bars, history.metadata);
+      } catch (err) {
+        return unavailableHealth(symbol, err instanceof Error ? err.message : "Provider call failed");
+      }
+    }));
   }
 }

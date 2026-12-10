@@ -10,12 +10,18 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as DataHealthRouteImport } from './routes/data-health'
 import { Route as PortfolioRouteImport } from './routes/portfolio'
 import { Route as ScreenerRouteImport } from './routes/screener'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DataHealthRoute = DataHealthRouteImport.update({
+  id: '/data-health',
+  path: '/data-health',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PortfolioRoute = PortfolioRouteImport.update({
@@ -31,30 +37,34 @@ const ScreenerRoute = ScreenerRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/data-health': typeof DataHealthRoute
   '/portfolio': typeof PortfolioRoute
   '/screener': typeof ScreenerRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/data-health': typeof DataHealthRoute
   '/portfolio': typeof PortfolioRoute
   '/screener': typeof ScreenerRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/data-health': typeof DataHealthRoute
   '/portfolio': typeof PortfolioRoute
   '/screener': typeof ScreenerRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/portfolio' | '/screener'
+  fullPaths: '/' | '/data-health' | '/portfolio' | '/screener'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/portfolio' | '/screener'
-  id: '__root__' | '/' | '/portfolio' | '/screener'
+  to: '/' | '/data-health' | '/portfolio' | '/screener'
+  id: '__root__' | '/' | '/data-health' | '/portfolio' | '/screener'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  DataHealthRoute: typeof DataHealthRoute
   PortfolioRoute: typeof PortfolioRoute
   ScreenerRoute: typeof ScreenerRoute
 }
@@ -66,6 +76,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/data-health': {
+      id: '/data-health'
+      path: '/data-health'
+      fullPath: '/data-health'
+      preLoaderRoute: typeof DataHealthRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/portfolio': {
@@ -87,6 +104,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  DataHealthRoute: DataHealthRoute,
   PortfolioRoute: PortfolioRoute,
   ScreenerRoute: ScreenerRoute,
 }

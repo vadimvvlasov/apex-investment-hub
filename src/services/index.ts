@@ -7,7 +7,10 @@ import type {
   AccountSettings,
   ApexLedgerService,
   CandidateReviewUpdate,
+  DataHealthRow,
   DecisionAlert,
+  ManualReviewEntry,
+  ManualReviewInput,
   MarketRegimeSnapshot,
   MarketDataProvider,
   MarketQuote,
@@ -20,10 +23,7 @@ import type {
   StockCandidate,
 } from "./types";
 
-export * from "./types";
-export * from "./domain";
-export * from "./indicators";
-export * from "./marketData";
+export * from "@/domain";
 export { MockApexLedgerService } from "./mockService";
 
 /**
@@ -162,6 +162,18 @@ export class HttpApexLedgerService implements ApexLedgerService {
       method: "DELETE",
     });
   }
+
+  getManualReviews(symbol?: string): Promise<ManualReviewEntry[]> {
+    return this.request<ManualReviewEntry[]>(`/api/manual-reviews${symbol ? `?symbol=${encodeURIComponent(symbol)}` : ""}`);
+  }
+
+  appendManualReview(input: ManualReviewInput): Promise<ManualReviewEntry> {
+    return this.request<ManualReviewEntry>("/api/manual-reviews", { method: "POST", body: JSON.stringify(input) });
+  }
+
+  getDataHealth(): Promise<DataHealthRow[]> {
+    return this.request<DataHealthRow[]>("/api/data-health");
+  }
 }
 
 let activeService: ApexLedgerService | null = null;
@@ -194,6 +206,8 @@ export const apexQueryKeys = {
   candidate: (symbol: string) => ["apexledger", "candidate", symbol] as const,
   alerts: ["apexledger", "alerts"] as const,
   portfolio: ["apexledger", "portfolio"] as const,
+  manualReviews: (symbol?: string) => ["apexledger", "manual-reviews", symbol ?? "all"] as const,
+  dataHealth: ["apexledger", "data-health"] as const,
 };
 
 export const regimeQueryOptions = () =>
@@ -224,4 +238,16 @@ export const portfolioQueryOptions = () =>
   queryOptions({
     queryKey: apexQueryKeys.portfolio,
     queryFn: () => getApexLedgerService().getPortfolio(),
+  });
+
+export const manualReviewsQueryOptions = (symbol?: string) =>
+  queryOptions({
+    queryKey: apexQueryKeys.manualReviews(symbol),
+    queryFn: () => getApexLedgerService().getManualReviews(symbol),
+  });
+
+export const dataHealthQueryOptions = () =>
+  queryOptions({
+    queryKey: apexQueryKeys.dataHealth,
+    queryFn: () => getApexLedgerService().getDataHealth(),
   });

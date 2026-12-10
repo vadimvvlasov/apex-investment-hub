@@ -14,6 +14,7 @@ const NAV_ITEMS = [
   { to: "/" as const, label: "Overview" },
   { to: "/screener" as const, label: "Screener" },
   { to: "/portfolio" as const, label: "Portfolio" },
+  { to: "/data-health" as const, label: "Data Health" },
 ];
 
 export function AppHeader() {

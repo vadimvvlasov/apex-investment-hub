@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useStorageHydration } from "@/hooks/use-storage-hydration";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -32,6 +33,8 @@ import {
   exportToJson,
   getApexLedgerService,
   getDefaultCandidateSortDirection,
+  PHASE_VERDICT,
+  SHORT_SIDE_LABEL,
   regimeQueryOptions,
   screenerQueryOptions,
   sortCandidatesForRegime,
@@ -83,7 +86,7 @@ function ScreenerPage() {
   const [exchange, setExchange] = useState<Exchange | "all">("all");
   const [capTier, setCapTier] = useState<MarketCapTier | "all">("all");
   const [sortBy, setSortBy] = useState<SortKey>("compositeRs");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">(regime.state === "bear" ? "asc" : "desc");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">(getDefaultCandidateSortDirection(regime.state));
   const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
 
   useEffect(() => {
@@ -213,19 +216,24 @@ function ScreenerPage() {
             <p className="text-sm font-semibold text-foreground">
               {regime.state === "bull"
                 ? "Bull regime · Long relative-strength leaders"
-                : "Bear regime · Short relative-strength laggards"}
+                : "Bear regime — no new long entries; regime rule pending decision (D-012)"}
             </p>
             <p className="mt-0.5 text-xs text-muted-foreground">
               {regime.state === "bull"
                 ? "Only Long candidates are shown. Composite RS ranks the strongest stocks first."
-                : "Only Short candidates are shown. Composite RS ranks the weakest stocks first for breakdown review."}
+                : "Long candidates stay ranked by strongest Composite RS first, for review only."}
             </p>
           </div>
           <Badge variant={regime.state === "bull" ? "bull" : "bear"} className="num">
-            RS {regime.state === "bull" ? "HIGH → LOW" : "LOW → HIGH"}
+            RS HIGH → LOW
           </Badge>
         </div>
       )}
+
+      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Switch id="short-side" checked={false} disabled aria-label={SHORT_SIDE_LABEL} />
+        <label htmlFor="short-side">{SHORT_SIDE_LABEL}</label>
+      </div>
 
       {regime.state === "sideways" && (
         <div className="flex items-start gap-3 rounded-lg border border-sideways/35 bg-sideways-subtle p-4 text-sm text-sideways-foreground">
@@ -350,8 +358,8 @@ function ScreenerPage() {
                         <Badge variant={c.technical.direction === "long" ? "bull" : "bear"}>
                           {c.technical.direction.toUpperCase()}
                         </Badge>
-                        <Badge variant={c.technical.stage === "breakout" ? "default" : "sideways"}>
-                          {c.technical.stage === "breakout" ? "Breakout" : "Pre-Breakout"}
+                        <Badge variant="outline" className="text-[10px]" title={PHASE_VERDICT.label}>
+                          Phase: UNKNOWN (D-001…D-004)
                         </Badge>
                       </div>
                       <p className="num mt-0.5 text-[11px] text-muted-foreground">

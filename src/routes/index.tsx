@@ -245,8 +245,8 @@ function OverviewPage() {
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="num font-semibold text-foreground">{c.symbol}</span>
-                      <Badge variant={c.technical.stage === "breakout" ? "bull" : "sideways"}>
-                        {c.technical.stage === "breakout" ? "Breakout" : "Pre-Breakout"}
+                      <Badge variant="outline" className="text-[10px]">
+                        Phase: UNKNOWN (D-001…D-004)
                       </Badge>
                       <span className="truncate text-xs text-muted-foreground">{c.name}</span>
                     </div>
