@@ -20,14 +20,6 @@ import type {
 } from "./types";
 import { unknownVerdict } from "./verdicts";
 
-export const STAGE1_MIN_PRICE = 5;
-export const STAGE1_MIN_ADDV = 5_000_000;
-export const STAGE2_MIN_REVENUE_CAGR = 20;
-export const BREAKOUT_MIN_VOLUME_RATIO = 1.5; // legacy prototype gate for detectSetupStage; not a 4PS rule
-export const DEFAULT_RISK_PCT = 1.0;
-export const TARGET_MIN_POSITIONS = 5;
-export const TARGET_MAX_POSITIONS = 10;
-
 export function evaluateTimeframeBias(signal: Omit<TimeframeSignal, "bias">): MarketRegimeState {
   const aboveMa50 = signal.price > signal.ma50;
   const aboveMa200 = signal.price > signal.ma200;
@@ -72,9 +64,9 @@ export function classifyMarketRegime(
   if (weekly.bias === "bull" && daily.bias === "bull") {
     return {
       state: "bull",
-      headline: "Bull Regime — High-Probability Long Environment",
-      actionDirective: "Search for Long breakout and pre-breakout setups in Relative Strength leaders.",
-      allowedDirection: "long",
+      headline: "Bull regime — rule pending decision (D-012)",
+      actionDirective: "Review Long candidates by strongest RS. Entry criteria are UNKNOWN (D-004).",
+      allowedDirection: "none",
     };
   }
 
@@ -89,8 +81,8 @@ export function classifyMarketRegime(
 
   return {
     state: "sideways",
-    headline: "Sideways / Mixed Regime — Low-Probability Environment",
-    actionDirective: "Stand aside to protect capital. Halt new entries until Weekly and Daily align.",
+    headline: "Sideways / mixed regime — rule pending decision (D-012)",
+    actionDirective: "Regime restriction is UNKNOWN — rule pending decision (D-012).",
     allowedDirection: "none",
   };
 }
@@ -99,35 +91,19 @@ export function passesStage1Liquidity(input: {
   exchange: string;
   price: number;
   avgDailyDollarVolume: number;
-}): boolean {
-  const validExchange: Exchange[] = ["NYSE", "NASDAQ"];
-  return (
-    validExchange.includes(input.exchange as Exchange) &&
-    input.price >= STAGE1_MIN_PRICE &&
-    input.avgDailyDollarVolume >= STAGE1_MIN_ADDV
-  );
+}): "unknown" {
+  void input;
+  return "unknown";
 }
 
-export function evaluateFlexibleDebt(debt: Omit<DebtProfile, "passed" | "summary">): boolean {
-  if (debt.profitable) {
-    const coverageOk = (debt.interestCoverage ?? 0) >= 3;
-    const leverageOk = (debt.netDebtToEbitda ?? Infinity) <= 3.5;
-    return coverageOk && leverageOk && debt.dilutionRisk !== "high";
-  }
-  const runwayOk = (debt.cashRunwayMonths ?? 0) >= 18;
-  return runwayOk && debt.dilutionRisk !== "high";
+export function evaluateFlexibleDebt(debt: Omit<DebtProfile, "passed" | "summary">): "unknown" {
+  void debt;
+  return "unknown";
 }
 
-export function passesStage2QualityGate(f: FundamentalProfile): boolean {
-  if (f.revenueCagr3Y < STAGE2_MIN_REVENUE_CAGR) return false;
-  if (!f.debt.passed) return false;
-
-  const marginImproving =
-    f.grossMarginTrend !== "deteriorating" &&
-    f.operatingMarginTrend === "improving";
-  const fcfImproving = f.fcfTrend === "improving";
-
-  return marginImproving && fcfImproving;
+export function passesStage2QualityGate(f: FundamentalProfile): "unknown" {
+  void f;
+  return "unknown";
 }
 
 export function computeCompositeRS(rs3m: number, rs6m: number, rs12m: number): number {
@@ -254,7 +230,7 @@ export function buildDecisionAlerts(
       type: "regime-shifting",
       severity: "warning",
       title: "Weekly and Daily regime signals conflict",
-      description: `Weekly is ${regime.weekly.bias.toUpperCase()} while Daily is ${regime.daily.bias.toUpperCase()}. Stand aside from new entries until both timeframes align.`,
+      description: `Weekly is ${regime.weekly.bias.toUpperCase()} while Daily is ${regime.daily.bias.toUpperCase()}. Regime restriction is UNKNOWN — rule pending decision (D-012).`,
       actionLabel: "Review regime",
       actionHref: "/screener",
       acknowledgeable: false,
@@ -270,14 +246,8 @@ export function detectSetupStage(params: {
   breakoutLevel: number;
   volumeRatio: number;
 }): CandidateStage {
-  const crossed =
-    params.direction === "long"
-      ? params.price >= params.breakoutLevel
-      : params.price <= params.breakoutLevel;
-  if (crossed && params.volumeRatio >= BREAKOUT_MIN_VOLUME_RATIO) {
-    return "breakout";
-  }
-  return "pre-breakout";
+  void params;
+  return "unknown";
 }
 
 export function calculatePositionSizing(input: PositionSizingInput): PositionSizingResult {
@@ -296,8 +266,8 @@ export function calculatePositionSizing(input: PositionSizingInput): PositionSiz
   if (!Number.isFinite(input.accountEquity) || input.accountEquity <= 0) {
     return invalid("Account equity must be greater than $0.");
   }
-  if (!Number.isFinite(input.riskPct) || input.riskPct <= 0 || input.riskPct > 10) {
-    return invalid("Risk per trade must be between 0.1% and 10%.");
+  if (!Number.isFinite(input.riskPct) || input.riskPct <= 0) {
+    return invalid("Enter a positive manual risk value. Risk caps are undecided (D-011).");
   }
   if (!Number.isFinite(input.entryPrice) || input.entryPrice <= 0) {
     return invalid("Entry price must be greater than $0.");
@@ -397,7 +367,7 @@ export function calculatePortfolioSummary(
   totalUnrealizedPnl: number;
   totalOpenRiskDollars: number;
   totalOpenRiskPct: number;
-  concentrationStatus: "under" | "optimal" | "over";
+  concentrationStatus: "unknown";
 } {
   let totalExposure = 0;
   let totalUnrealizedPnl = 0;
@@ -415,9 +385,7 @@ export function calculatePortfolioSummary(
       ? Number(((totalOpenRiskDollars / settings.accountEquity) * 100).toFixed(2))
       : 0;
 
-  let concentrationStatus: "under" | "optimal" | "over" = "optimal";
-  if (positions.length < settings.targetMinPositions) concentrationStatus = "under";
-  if (positions.length > settings.targetMaxPositions) concentrationStatus = "over";
+  const concentrationStatus = "unknown" as const;
 
   return {
     positionCount: positions.length,

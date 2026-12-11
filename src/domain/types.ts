@@ -38,7 +38,7 @@ export type Exchange = "NYSE" | "NASDAQ";
 export type MarketCapTier = "Large" | "Mid" | "Small" | "Micro";
 export type MarketRegimeState = "bull" | "bear" | "sideways";
 export type TradeDirection = "long" | "short";
-export type CandidateStage = "pre-breakout" | "breakout";
+export type CandidateStage = "pre-breakout" | "breakout" | "unknown";
 export type ReviewStatus = "pending" | "watchlist" | "dismissed";
 export type PriceStructure = "higher-highs-lows" | "lower-highs-lows" | "mixed";
 export type TrajectoryDirection = "improving" | "stable" | "deteriorating";
@@ -122,7 +122,7 @@ export interface DebtProfile {
   cashRunwayMonths?: number;
   nearestDebtMaturityYear?: number;
   dilutionRisk: "low" | "moderate" | "high";
-  passed: boolean;
+  passed: boolean | "unknown";
   summary: string;
 }
 
@@ -136,7 +136,7 @@ export interface FundamentalProfile {
   freeCashFlowMillions: number;
   fcfTrend: TrajectoryDirection;
   debt: DebtProfile;
-  passedQualityGate: boolean;
+  passedQualityGate: boolean | "unknown";
 }
 
 export interface RelativeStrengthProfile {

@@ -18,3 +18,11 @@
 Реальные котировки не подключены; фазовый движок, Bull Flag, ATR, ограничения риска, campaigns и backtest остаются вне этого согласованного этапа. Приложение остаётся экспериментальной симуляцией.
 
 Дальнейшая очередь из аудита (не входит в первый этап): Phase 1–4 → Bull Flag → ATR и блокировки риска → историческая проверка → campaigns и журнал → достоверный screener → последовательный UI.
+
+## UX prototype — undecided trading rules
+- [ ] Disable shorts and retain strongest-first long ranking in Bear.
+- [ ] Replace computed trading verdicts with UNKNOWN and decision IDs; remove hardcoded trading thresholds.
+- [ ] Separate append-only, reason-required local manual reviews from measured data.
+- [ ] Move framework-free calculation logic to src/domain and render timeframe evidence Monthly → Weekly → Daily.
+- [ ] Show provider errors/stale/missing states without mock fallback; add Data Health.
+- [ ] Update affected tests, verify browser workflows and commit.

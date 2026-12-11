@@ -5,6 +5,7 @@ import { Check, Download, ShieldCheck, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { DecisionAlertsPanel } from "@/components/DecisionAlertsPanel";
+import { ProviderErrorState } from "@/components/SignalEvidence";
 import { DataProvenance } from "@/components/DataProvenance";
 import { PositionSizingCalculator } from "@/components/PositionSizingCalculator";
 import { Badge } from "@/components/ui/badge";
@@ -69,7 +70,7 @@ export const Route = createFileRoute("/portfolio")({
       {
         name: "description",
         content:
-          "Concentrated 5–10 position portfolio tracker, 1% fixed-risk Position Sizing Calculator, Initial & Trailing Stop management, and open portfolio heat.",
+          "Portfolio measurements and manual position sizing with undecided initial stop, trailing stop and risk cap rules.",
       },
       { property: "og:title", content: "Portfolio & Risk — ApexLedger" },
       {
@@ -88,6 +89,7 @@ export const Route = createFileRoute("/portfolio")({
       context.queryClient.ensureQueryData(alertsQueryOptions()),
     ]);
   },
+  errorComponent: ({ error }) => <main className="mx-auto max-w-7xl px-4 py-6"><ProviderErrorState reason={error instanceof Error ? error.message : "Provider failed"} /></main>,
   component: PortfolioPage,
 });
 
@@ -267,8 +269,8 @@ function PortfolioPage() {
       toast.error("Account equity must be greater than $0.");
       return;
     }
-    if (!Number.isFinite(rk) || rk <= 0 || rk > 10) {
-      toast.error("Default risk % must be between 0.1% and 10%.");
+    if (!Number.isFinite(rk) || rk <= 0) {
+      toast.error("Enter a positive manual risk value. Risk caps are undecided (D-011).");
       return;
     }
     settingsMutation.mutate({ accountEquity: eq, defaultRiskPct: rk });
@@ -294,7 +296,7 @@ function PortfolioPage() {
             Concentrated Risk Ledger
           </h1>
           <p className="text-sm text-muted-foreground">
-            Target 5–10 high-conviction positions · Fixed % risk sizing · Hybrid Initial + Trailing
+            Manual sizing · Initial / trailing stop rules UNKNOWN (D-008, D-009) · Risk caps UNKNOWN (D-011)
             Stop exits
           </p>
         </div>
@@ -335,26 +337,12 @@ function PortfolioPage() {
       <DataProvenance metadata={portfolio.dataMetadata} />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-4">
         <div className="ledger-panel p-4">
-          <p className="text-xs text-muted-foreground">Active Positions (Target 5–10)</p>
+          <p className="text-xs text-muted-foreground">Active Positions</p>
           <div className="mt-1 flex items-baseline justify-between">
             <p className="num text-2xl font-bold text-foreground">
-              {summary.positionCount} / {portfolio.settings.targetMaxPositions}
+              {summary.positionCount}
             </p>
-            <Badge
-              variant={
-                summary.concentrationStatus === "over"
-                  ? "bear"
-                  : summary.concentrationStatus === "optimal"
-                    ? "bull"
-                    : "subtle"
-              }
-            >
-              {summary.concentrationStatus === "over"
-                ? "Over-Diversified"
-                : summary.concentrationStatus === "optimal"
-                  ? "Optimal Focus"
-                  : "Building"}
-            </Badge>
+            <Badge variant="outline" className="text-[10px]">UNKNOWN (D-011)</Badge>
           </div>
           <p className="num mt-1 text-xs text-muted-foreground">
             Gross exposure {formatCurrency(summary.totalExposure, 0)}
@@ -408,7 +396,6 @@ function PortfolioPage() {
                 id="acct-risk"
                 type="number"
                 min="0.1"
-                max="10"
                 step="0.1"
                 value={riskInput}
                 onChange={(e) => setRiskInput(e.target.value)}

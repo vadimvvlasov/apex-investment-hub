@@ -475,7 +475,7 @@ export const INITIAL_CANDIDATES: StockCandidate[] = [
     startDailyPrice: 19.5,
     startWeeklyPrice: 9.2,
     tags: ["Small Cap Leader", "80%+ GM"],
-    notes: "Constructive shelf under $30.20 psychological pivot; watching for >1.5x breakout volume.",
+    notes: "Constructive shelf under $30.20 psychological pivot; volume rule pending decision (D-003).",
   }),
   buildCandidate({
     seed: 1006,
@@ -676,9 +676,9 @@ export const INITIAL_CANDIDATES: StockCandidate[] = [
 
 export const INITIAL_ACCOUNT_SETTINGS: AccountSettings = {
   accountEquity: 250_000,
-  defaultRiskPct: 1.0,
-  targetMinPositions: 5,
-  targetMaxPositions: 10,
+  defaultRiskPct: 0,
+  targetMinPositions: 0,
+  targetMaxPositions: 0,
 };
 
 export const INITIAL_POSITIONS: PortfolioPosition[] = [

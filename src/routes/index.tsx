@@ -5,6 +5,7 @@ import { toast } from "sonner";
 
 import { DecisionAlertsPanel } from "@/components/DecisionAlertsPanel";
 import { TradingViewChart } from "@/components/TradingViewChart";
+import { ProviderErrorState } from "@/components/SignalEvidence";
 import { DataProvenance } from "@/components/DataProvenance";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -49,6 +50,7 @@ export const Route = createFileRoute("/")({
       context.queryClient.ensureQueryData(alertsQueryOptions()),
     ]);
   },
+  errorComponent: ({ error }) => <main className="mx-auto max-w-7xl px-4 py-6"><ProviderErrorState reason={error instanceof Error ? error.message : "Provider failed"} /></main>,
   component: OverviewPage,
 });
 
@@ -120,9 +122,9 @@ function OverviewPage() {
 
   const funnelSteps = [
     { step: "Universe", count: screener.funnel.universeTotal, rule: "NYSE + NASDAQ, all caps" },
-    { step: "Stage 1 · Liquidity", count: screener.funnel.stage1LiquidityPassed, rule: "Price ≥ $5 · ADDV ≥ $5M" },
-    { step: "Stage 2 · Quality Gate", count: screener.funnel.stage2QualityPassed, rule: "3Y CAGR ≥ 20% · Debt · Margin/FCF" },
-    { step: "Stage 3 · Technical", count: screener.funnel.stage3TechnicalMatched, rule: "Weekly+Daily · RS · Base/Breakout" },
+    { step: "Stage 1 · Liquidity", count: screener.funnel.stage1LiquidityPassed, rule: "UNKNOWN — rule pending decision (D-002)" },
+    { step: "Stage 2 · Quality Gate", count: screener.funnel.stage2QualityPassed, rule: "UNKNOWN — rule pending decision (D-002)" },
+    { step: "Stage 3 · Technical", count: screener.funnel.stage3TechnicalMatched, rule: "UNKNOWN — rule pending decision (D-001…D-004)" },
     { step: "Stage 4 · Watchlist", count: screener.funnel.stage4WatchlistApproved, rule: "Manual Sublime Discretion" },
   ];
 
@@ -284,11 +286,10 @@ function OverviewPage() {
             <div className="rounded-md bg-surface p-3">
               <p className="text-xs text-muted-foreground">Active Slots</p>
               <p className="num text-xl font-bold text-foreground">
-                {portfolioSummary.positionCount} / {portfolio.settings.targetMaxPositions}
+                {portfolioSummary.positionCount}
               </p>
               <p className="text-[11px] text-muted-foreground">
-                Target {portfolio.settings.targetMinPositions}–{portfolio.settings.targetMaxPositions}{" "}
-                concentrated
+                Risk caps: UNKNOWN (D-011)
               </p>
             </div>
             <div className="rounded-md bg-surface p-3">

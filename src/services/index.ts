@@ -1,5 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
+import { ManualReviewStore } from "./manualReviewStore";
+import { PHASE_VERDICT, classifyMarketRegime, sortCandidatesForRegime } from "@/domain";
 import { MockApexLedgerService } from "./mockService";
 import { aggregateClosedBars, calculateMovingAverages, stripIndicators } from "./indicators";
 import { canIssueFreshSignal, getDataStatus, validateHistory, validateQuote } from "./marketData";
@@ -33,6 +35,7 @@ export { MockApexLedgerService } from "./mockService";
  */
 export class HttpApexLedgerService implements ApexLedgerService {
   readonly mode = "http" as const;
+  private readonly reviews = new ManualReviewStore();
   readonly marketData: MarketDataProvider = {
     getQuote: async (symbol) => {
       const quote = validateQuote(await this.request<MarketQuote>(`/api/market-data/${encodeURIComponent(symbol)}/quote`));
@@ -57,7 +60,7 @@ export class HttpApexLedgerService implements ApexLedgerService {
       ...init,
     });
     if (!res.ok) {
-      throw new Error(`ApexLedger API ${res.status}: ${await res.text()}`);
+      throw new Error(`Source: ${this.baseUrl} · As of: unknown · Reason: ApexLedger API ${res.status}: ${await res.text()}`);
     }
     if (res.status === 204) return undefined as T;
     return (await res.json()) as T;
@@ -84,7 +87,7 @@ export class HttpApexLedgerService implements ApexLedgerService {
     }
     const qs = params.toString();
     const snapshot = await this.request<ScreenerSnapshot>(`/api/screener${qs ? `?${qs}` : ""}`);
-    return { ...snapshot, candidates: snapshot.candidates.map((item) => this.prepareCandidate(item)) };
+    return { ...snapshot, candidates: sortCandidatesForRegime(snapshot.candidates.filter((item) => item.technical.direction === "long").map((item) => this.prepareCandidate(item)), snapshot.regime) };
   }
 
   async getCandidate(symbol: string): Promise<StockCandidate | null> {
@@ -94,7 +97,8 @@ export class HttpApexLedgerService implements ApexLedgerService {
 
   private prepareCandidate(item: StockCandidate): StockCandidate {
     const status = getDataStatus(item.dataMetadata);
-    return { ...item, technical: { ...item.technical,
+    void PHASE_VERDICT;
+    return { ...item, technical: { ...item.technical, stage: "unknown",
       freshSignalEligible: canIssueFreshSignal(item.dataMetadata),
     }, ...(item.dataMetadata ? { dataMetadata: { ...item.dataMetadata, isStale: status === "stale" } } : {}), dailyBars: calculateMovingAverages(item.dailyBars),
       weeklyBars: calculateMovingAverages(item.weeklyBars),
@@ -107,7 +111,7 @@ export class HttpApexLedgerService implements ApexLedgerService {
     const weeklyBars = calculateMovingAverages(snapshot.weeklyBars);
     const dailyLast = dailyBars.at(-1);
     const weeklyLast = weeklyBars.at(-1);
-    return { ...snapshot, dailyBars, weeklyBars,
+    return { ...snapshot, ...classifyMarketRegime(snapshot.weekly, snapshot.daily), dailyBars, weeklyBars,
       monthlyBars: snapshot.dataMetadata ? stripIndicators(aggregateClosedBars(snapshot.dailyBars, "monthly", snapshot.dataMetadata.asOf)) : [],
       daily: { ...snapshot.daily, price: dailyLast?.close ?? snapshot.daily.price,
         ma50: dailyLast?.ma50 ?? Number.NaN, ma200: dailyLast?.ma200 ?? Number.NaN },
@@ -164,11 +168,11 @@ export class HttpApexLedgerService implements ApexLedgerService {
   }
 
   getManualReviews(symbol?: string): Promise<ManualReviewEntry[]> {
-    return this.request<ManualReviewEntry[]>(`/api/manual-reviews${symbol ? `?symbol=${encodeURIComponent(symbol)}` : ""}`);
+    return Promise.resolve(this.reviews.read(symbol));
   }
 
   appendManualReview(input: ManualReviewInput): Promise<ManualReviewEntry> {
-    return this.request<ManualReviewEntry>("/api/manual-reviews", { method: "POST", body: JSON.stringify(input) });
+    return Promise.resolve(this.reviews.append(input));
   }
 
   getDataHealth(): Promise<DataHealthRow[]> {

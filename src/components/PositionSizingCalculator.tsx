@@ -35,7 +35,7 @@ export function PositionSizingCalculator({
 }: PositionSizingCalculatorProps) {
   const [symbol, setSymbol] = useState(prefill?.symbol ?? "");
   const [name, setName] = useState(prefill?.name ?? "");
-  const [direction, setDirection] = useState<TradeDirection>(prefill?.direction ?? "long");
+  const [direction, setDirection] = useState<TradeDirection>("long");
   const [riskPct, setRiskPct] = useState(String(defaultRiskPct));
   const [entryPrice, setEntryPrice] = useState(prefill?.entryPrice ? String(prefill.entryPrice) : "");
   const [stopLoss, setStopLoss] = useState(prefill?.stopLoss ? String(prefill.stopLoss) : "");
@@ -44,7 +44,7 @@ export function PositionSizingCalculator({
   useEffect(() => {
     if (prefill?.symbol) setSymbol(prefill.symbol);
     if (prefill?.name) setName(prefill.name);
-    if (prefill?.direction) setDirection(prefill.direction);
+    
     if (prefill?.entryPrice !== undefined) setEntryPrice(String(prefill.entryPrice));
     if (prefill?.stopLoss !== undefined) setStopLoss(String(prefill.stopLoss));
   }, [prefill?.symbol, prefill?.name, prefill?.direction, prefill?.entryPrice, prefill?.stopLoss]);
@@ -110,9 +110,9 @@ export function PositionSizingCalculator({
             size="sm"
             variant={direction === "short" ? "bear" : "ghost"}
             className="h-7 px-3 text-xs"
-            onClick={() => setDirection("short")}
+            disabled title="Short side — not approved (D-013)"
           >
-            Short
+            Short · not approved (D-013)
           </Button>
         </div>
       </div>
@@ -179,7 +179,6 @@ export function PositionSizingCalculator({
             type="number"
             step="0.1"
             min="0.1"
-            max="10"
             value={riskPct}
             onChange={(e) => setRiskPct(e.target.value)}
             className="num"
@@ -228,7 +227,7 @@ export function PositionSizingCalculator({
           <Badge variant="subtle" className="num">
             Equity {formatCurrency(accountEquity, 0)}
           </Badge>
-          <span>Hybrid exit: hard Initial Stop + dynamic Trailing Stop (no fixed TP cap).</span>
+          <span>UNKNOWN — initial stop / exit / risk cap rules pending decision (D-008, D-009, D-011).</span>
         </div>
         <Button
           type="submit"

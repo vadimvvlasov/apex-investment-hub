@@ -1,7 +1,4 @@
 import {
-  DEFAULT_RISK_PCT,
-  TARGET_MAX_POSITIONS,
-  TARGET_MIN_POSITIONS,
   buildDecisionAlerts,
   passesStage1Liquidity,
   passesStage2QualityGate,
@@ -13,7 +10,8 @@ import {
   INITIAL_POSITIONS,
   buildMarketRegimeSnapshot,
 } from "./mockData";
-import { appendReview, summarizeDataHealth, unavailableHealth } from "@/domain";
+import { summarizeDataHealth, unavailableHealth } from "@/domain";
+import { ManualReviewStore } from "./manualReviewStore";
 import { aggregateClosedBars, calculateMovingAverages, stripIndicators } from "./indicators";
 import { historyMetadata, mockMetadata, MOCK_DATA_AS_OF, validateHistory, validateQuote } from "./marketData";
 import type {
@@ -38,7 +36,7 @@ import type {
 
 const STORAGE_KEY = "apexledger.mock.state.v1";
 /** Manual reviews live apart from computed/market data and are append-only. */
-const REVIEW_STORAGE_KEY = "apexledger.manualReviews.v1";
+
 
 interface PersistedMockState {
   initialized: true;
@@ -82,7 +80,7 @@ export class MockApexLedgerService implements ApexLedgerService {
       const position = this.state.positions.find((item) => item.symbol === normalized);
       const price = candidate?.price ?? position?.currentPrice;
       const metadata = candidate?.dataMetadata ?? position?.dataMetadata;
-      if (price === undefined || !metadata) throw new Error(`No quote with provenance for ${normalized}.`);
+      if (price === undefined || !metadata) throw new Error(`No demo quote with provenance for ${normalized}.`);
       return validateQuote({ symbol: normalized, price, metadata });
     },
     getOhlcv: async (symbol, timeframe) => {
@@ -156,13 +154,13 @@ export class MockApexLedgerService implements ApexLedgerService {
           const dailyBars = calculateMovingAverages(rawDaily);
           const weeklyBars = calculateMovingAverages(aggregateClosedBars(rawDaily, "weekly", MOCK_DATA_AS_OF));
           const monthlyBars = stripIndicators(aggregateClosedBars(rawDaily, "monthly", MOCK_DATA_AS_OF));
-          return { ...candidate, technical: { ...candidate.technical, freshSignalEligible: false }, dailyBars, weeklyBars, monthlyBars, dataMetadata: mockMetadata() };
+          return { ...candidate, technical: { ...candidate.technical, stage: "unknown", freshSignalEligible: false }, dailyBars, weeklyBars, monthlyBars, dataMetadata: mockMetadata() };
         }),
         settings: {
           accountEquity: parsed.settings?.accountEquity ?? INITIAL_ACCOUNT_SETTINGS.accountEquity,
-          defaultRiskPct: parsed.settings?.defaultRiskPct ?? DEFAULT_RISK_PCT,
-          targetMinPositions: parsed.settings?.targetMinPositions ?? TARGET_MIN_POSITIONS,
-          targetMaxPositions: parsed.settings?.targetMaxPositions ?? TARGET_MAX_POSITIONS,
+          defaultRiskPct: parsed.settings?.defaultRiskPct ?? 0,
+          targetMinPositions: parsed.settings?.targetMinPositions ?? 0,
+          targetMaxPositions: parsed.settings?.targetMaxPositions ?? 0,
         },
         positions: Array.isArray(parsed.positions) ? parsed.positions.map((position) => ({
           ...position, dataMetadata: position.dataMetadata ?? mockMetadata(),
@@ -189,7 +187,7 @@ export class MockApexLedgerService implements ApexLedgerService {
   private computeFunnel(): ScreeningFunnelMetrics {
     const regime = this.state.regimeState;
     const eligible = this.state.candidates.filter(
-      (c) => passesStage1Liquidity(c) && passesStage2QualityGate(c.fundamentals),
+      (c) => c.technical.direction === "long",
     );
     const regimeMatched =
       regime === "sideways"
@@ -201,8 +199,8 @@ export class MockApexLedgerService implements ApexLedgerService {
 
     return {
       universeTotal: 8142,
-      stage1LiquidityPassed: 2184,
-      stage2QualityPassed: 186,
+      stage1LiquidityPassed: 0,
+      stage2QualityPassed: 0,
       stage3TechnicalMatched: regimeMatched.length,
       stage4WatchlistApproved: watchlistCount,
       lastScanAt: this.state.lastScanAt,
@@ -240,7 +238,7 @@ export class MockApexLedgerService implements ApexLedgerService {
   async getScreenerSnapshot(filters?: ScreenerFilters): Promise<ScreenerSnapshot> {
     const regime = this.state.regimeState;
     let list = this.state.candidates.filter(
-      (c) => passesStage1Liquidity(c) && passesStage2QualityGate(c.fundamentals),
+      (c) => c.technical.direction === "long",
     );
 
     if (filters?.direction && filters.direction !== "all") {
@@ -355,10 +353,9 @@ export class MockApexLedgerService implements ApexLedgerService {
     if (settings.defaultRiskPct !== undefined) {
       if (
         !Number.isFinite(settings.defaultRiskPct) ||
-        settings.defaultRiskPct <= 0 ||
-        settings.defaultRiskPct > 10
+        settings.defaultRiskPct <= 0
       ) {
-        throw new Error("Default risk % must be between 0.1 and 10.");
+        throw new Error("Enter a positive manual risk value; risk caps are undecided (D-011).");
       }
       this.state.settings.defaultRiskPct = Number(settings.defaultRiskPct.toFixed(2));
     }
@@ -368,6 +365,7 @@ export class MockApexLedgerService implements ApexLedgerService {
 
   async addPosition(input: NewPositionInput): Promise<PortfolioPosition> {
     this.ensureHydrated();
+    if (input.direction === "short") throw new Error("Short side — not approved (D-013)");
     const symbol = input.symbol.trim().toUpperCase();
     if (!symbol) throw new Error("Ticker symbol is required.");
     if (!Number.isFinite(input.entryPrice) || input.entryPrice <= 0) {
@@ -381,9 +379,6 @@ export class MockApexLedgerService implements ApexLedgerService {
     }
     if (input.direction === "long" && input.initialStopLoss >= input.entryPrice) {
       throw new Error("Long initial stop-loss must be below entry price.");
-    }
-    if (input.direction === "short" && input.initialStopLoss <= input.entryPrice) {
-      throw new Error("Short initial stop-loss must be above entry price.");
     }
 
     const today = new Date().toISOString().slice(0, 10);
@@ -431,32 +426,18 @@ export class MockApexLedgerService implements ApexLedgerService {
     this.persist();
   }
 
-  private readReviews(): ManualReviewEntry[] {
-    if (!this.storage) return this.memoryReviews;
-    try {
-      const parsed: unknown = JSON.parse(this.storage.getItem(REVIEW_STORAGE_KEY) ?? "[]");
-      return Array.isArray(parsed) ? (parsed as ManualReviewEntry[]) : [];
-    } catch {
-      return [];
-    }
+  private reviewStore: ManualReviewStore | null = null;
+  private reviews(): ManualReviewStore {
+    if (!this.reviewStore) this.reviewStore = new ManualReviewStore(this.storage);
+    return this.reviewStore;
   }
 
-  private memoryReviews: ManualReviewEntry[] = [];
-
   async getManualReviews(symbol?: string): Promise<ManualReviewEntry[]> {
-    const all = this.readReviews();
-    const s = symbol?.toUpperCase();
-    return structuredClone(s ? all.filter((e) => e.symbol === s) : all);
+    return this.reviews().read(symbol);
   }
 
   async appendManualReview(input: ManualReviewInput): Promise<ManualReviewEntry> {
-    const now = new Date().toISOString();
-    const next = appendReview(this.readReviews(), input, now, `rev-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
-    if (this.storage) this.storage.setItem(REVIEW_STORAGE_KEY, JSON.stringify(next));
-    else this.memoryReviews = next;
-    const entry = next.at(-1);
-    if (!entry) throw new Error("Review was not stored.");
-    return structuredClone(entry);
+    return this.reviews().append(input);
   }
 
   async getDataHealth(): Promise<DataHealthRow[]> {

@@ -5,6 +5,7 @@ import { ArrowUpDown, Download, Eye, Search, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 
 import { CandidateDrawer } from "@/components/CandidateDrawer";
+import { ProviderErrorState } from "@/components/SignalEvidence";
 import { DataProvenance } from "@/components/DataProvenance";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -69,6 +70,7 @@ export const Route = createFileRoute("/screener")({
       context.queryClient.ensureQueryData(screenerQueryOptions()),
     ]);
   },
+  errorComponent: ({ error }) => <main className="mx-auto max-w-7xl px-4 py-6"><ProviderErrorState reason={error instanceof Error ? error.message : "Provider failed"} /></main>,
   component: ScreenerPage,
 });
 
@@ -81,7 +83,7 @@ function ScreenerPage() {
   const { data: regime } = useSuspenseQuery(regimeQueryOptions());
   const { data: snapshot } = useSuspenseQuery(screenerQueryOptions());
 
-  const [tab, setTab] = useState<ScreenerTab>("breakout");
+  const [tab, setTab] = useState<ScreenerTab>("all");
   const [query, setQuery] = useState("");
   const [exchange, setExchange] = useState<Exchange | "all">("all");
   const [capTier, setCapTier] = useState<MarketCapTier | "all">("all");
@@ -252,8 +254,6 @@ function ScreenerPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Tabs value={tab} onValueChange={(v) => setTab(v as ScreenerTab)}>
             <TabsList className="h-auto max-w-full flex-wrap justify-start">
-              <TabsTrigger value="breakout">Breakout ({counts.breakout})</TabsTrigger>
-              <TabsTrigger value="pre-breakout">Pre-Breakout ({counts.preBreakout})</TabsTrigger>
               <TabsTrigger value="watchlist">Watchlist ({counts.watchlist})</TabsTrigger>
               <TabsTrigger value="all">All ({counts.all})</TabsTrigger>
             </TabsList>

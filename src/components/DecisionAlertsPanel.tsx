@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { AlertTriangle, ArrowRight, BellRing, Check, ShieldCheck } from "lucide-react";
 
+import { ManualReviewControl } from "@/components/SignalEvidence";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { DecisionAlert } from "@/services";
@@ -31,7 +32,7 @@ export function DecisionAlertsPanel({
       {alerts.length === 0 ? (
         <div className="flex items-center gap-2 rounded-md bg-bull-subtle p-3 text-sm text-foreground" role="status">
           <ShieldCheck className="h-4 w-4 shrink-0 text-bull" />
-          <span>No active alerts. Trailing stops are intact and the regime requires no review.</span>
+          <span>No active alerts. Trading-rule verdicts remain UNKNOWN.</span>
         </div>
       ) : (
         <div className="space-y-2" role="alert">
@@ -53,6 +54,9 @@ export function DecisionAlertsPanel({
                   <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
                     {alert.description}
                   </p>
+                  {alert.type === "trailing-stop-unknown" && alert.symbol && (
+                    <div className="mt-2"><ManualReviewControl symbol={alert.symbol} signal="trailing-stop" label="Trailing stop" /></div>
+                  )}
                 </div>
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-2 pl-6 sm:pl-0">

@@ -9,12 +9,15 @@ import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { TradingViewChart } from "@/components/TradingViewChart";
+import { ManualReviewControl, VerdictBadge } from "@/components/SignalEvidence";
 import { DataProvenance } from "@/components/DataProvenance";
 import { downloadTextFile, formatCompactUsd, formatCurrency, formatPct } from "@/lib/format";
 import {
   exportCandidatesToCsv,
   exportToJson,
   getCandidateVolumeProfile,
+  PHASE_VERDICT,
+  buildTimeframeEvidence,
   type CandidateReviewUpdate,
   type ManualChecklistState,
   type StockCandidate,
@@ -32,7 +35,7 @@ const CHECKLIST_ITEMS: Array<{ key: keyof ManualChecklistState; label: string; h
   { key: "weeklyTrendClean", label: "Weekly primary trend clean", hint: "Aligned MAs & clear multi-month trend" },
   { key: "rsLeadershipConfirmed", label: "Multi-period RS leadership", hint: "Strong 3M / 6M / 12M rank vs S&P 500" },
   { key: "tightConsolidationBase", label: "Tight consolidation structure", hint: "Constructive base with contracting volatility" },
-  { key: "volumeConfirmation", label: "Volume profile confirmed", hint: "Dry-up in base or >=1.5x breakout spike" },
+  { key: "volumeConfirmation", label: "Volume profile confirmed", hint: "UNKNOWN — rule pending decision (D-003)" },
   { key: "cleanOverheadStructure", label: "Clean chart / minimal overhead clutter", hint: "Clear air for long-term compounding" },
 ];
 
@@ -91,7 +94,7 @@ export function CandidateDrawer({
         name: candidate.name,
         direction: candidate.technical.direction,
         entry: candidate.price,
-        stop: candidate.technical.suggestedStopLoss,
+        
       },
     });
   };
@@ -105,7 +108,7 @@ export function CandidateDrawer({
             <Badge variant="subtle">{candidate.exchange}</Badge>
             <Badge variant={candidate.technical.direction === "long" ? "bull" : "bear"}>
               {candidate.technical.direction.toUpperCase()} ·{" "}
-              {candidate.technical.stage === "breakout" ? "BREAKOUT" : "PRE-BREAKOUT"}
+              Phase: UNKNOWN (D-001…D-004)
             </Badge>
             <Badge
               variant={
@@ -134,46 +137,34 @@ export function CandidateDrawer({
         </SheetHeader>
 
         <div className="mt-4 space-y-5 pb-6">
-          <TradingViewChart
-            symbol={candidate.symbol}
-            dailyBars={candidate.dailyBars}
-            weeklyBars={candidate.weeklyBars}
-            monthlyBars={candidate.monthlyBars}
-            metadata={candidate.dataMetadata}
-            height={280}
-            direction={candidate.technical.direction}
-            priceLines={[
-              { price: candidate.technical.breakoutLevel, label: "Pivot", tone: "breakout" },
-              { price: candidate.technical.suggestedStopLoss, label: "Stop", tone: "stop" },
-            ]}
-          />
-
-          <div className="grid grid-cols-1 gap-3 rounded-md border border-border bg-surface p-3 sm:grid-cols-2">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="text-xs text-muted-foreground">Base volume dry-up</p>
-                <p className="num text-base font-semibold text-foreground">
-                  {volumeProfile.baseDryUpPct.toFixed(1)}%
-                </p>
-              </div>
-              <Badge variant={volumeProfile.dryUpDetected ? "sideways" : "outline"}>
-                {volumeProfile.dryUpDetected ? "DRY-UP DETECTED" : "NOT CONFIRMED"}
-              </Badge>
+          {buildTimeframeEvidence(candidate).map((evidence) => (
+            <section key={evidence.timeframe} className="space-y-3 border-b border-border pb-4" aria-label={`${evidence.title} evidence`}>
+              <h3 className="text-sm font-semibold">{evidence.title}</h3>
+              <TradingViewChart key={`${candidate.symbol}-${evidence.timeframe}`} symbol={candidate.symbol}
+                dailyBars={candidate.dailyBars} weeklyBars={candidate.weeklyBars} monthlyBars={candidate.monthlyBars}
+                metadata={candidate.dataMetadata} defaultTimeframe={evidence.timeframe} height={220} />
+              <p className="text-xs text-muted-foreground">Checked: {evidence.checked}</p>
+              <p className="num text-xs">{evidence.measurements}</p>
+              <VerdictBadge verdict={PHASE_VERDICT} />
+              <ManualReviewControl symbol={candidate.symbol} signal={evidence.signal} label={`${evidence.title} evidence`} />
+            </section>
+          ))}
+          <section className="space-y-3 border-b border-border pb-4" aria-label="Signal evidence">
+            <div className="space-y-2">
+              <p className="text-xs">Base volume dry-up · measured {volumeProfile.baseDryUpPct.toFixed(1)}%</p>
+              <VerdictBadge verdict={volumeProfile.dryUpVerdict} />
+              <ManualReviewControl symbol={candidate.symbol} signal="dry-up" label="Volume dry-up" />
             </div>
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="text-xs text-muted-foreground">
-                  {candidate.technical.direction === "long" ? "Breakout" : "Breakdown"} volume spike
-                </p>
-                <p className="num text-base font-semibold text-foreground">
-                  {candidate.technical.volumeRatio.toFixed(2)}x / 1.50x required
-                </p>
-              </div>
-              <Badge variant={volumeProfile.breakoutVolumeConfirmed ? "bull" : "outline"}>
-                {volumeProfile.breakoutVolumeConfirmed ? "CONFIRMED" : "WAITING"}
-              </Badge>
+            <div className="space-y-2">
+              <p className="text-xs">Breakout/breakdown volume · measured {candidate.technical.volumeRatio.toFixed(2)}x</p>
+              <VerdictBadge verdict={volumeProfile.breakoutVerdict} />
+              <ManualReviewControl symbol={candidate.symbol} signal="breakout-volume" label="Breakout volume" />
             </div>
-          </div>
+            <div className="space-y-2">
+              <VerdictBadge verdict={PHASE_VERDICT} />
+              <ManualReviewControl symbol={candidate.symbol} signal="phase" label="Phase labels" />
+            </div>
+          </section>
 
           <div className="grid grid-cols-2 gap-3 rounded-md border border-border bg-surface p-3 sm:grid-cols-4">
             <div>
@@ -191,7 +182,7 @@ export function CandidateDrawer({
               <p className="num text-base font-semibold text-bull">
                 {candidate.fundamentals.revenueCagr3Y.toFixed(1)}%
               </p>
-              <p className="text-[11px] text-muted-foreground">Gate ≥ 20%</p>
+              <p className="text-[11px] text-muted-foreground">UNKNOWN — rule pending decision (D-002)</p>
             </div>
             <div>
               <p className="text-xs text-muted-foreground">Volume vs Avg</p>

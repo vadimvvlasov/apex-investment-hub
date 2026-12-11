@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { ProviderErrorState } from "@/components/SignalEvidence";
 import { DataProvenance } from "@/components/DataProvenance";
-import { historyMetadata, type MarketDataMetadata, type MarketTimeframe, type OhlcvBar, type TradeDirection } from "@/services";
+import { getDataStatus, historyMetadata, type MarketDataMetadata, type MarketTimeframe, type OhlcvBar, type TradeDirection } from "@/services";
 
 interface PriceLineOverlay {
   price: number;
@@ -33,13 +34,17 @@ export function TradingViewChart({
   priceLines = [],
 }: TradingViewChartProps) {
   const [timeframe, setTimeframe] = useState<MarketTimeframe>(defaultTimeframe);
+  const [now, setNow] = useState<number | null>(null);
+  useEffect(() => { setNow(Date.now()); }, []);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const bars = timeframe === "daily" ? dailyBars : timeframe === "weekly" ? weeklyBars : monthlyBars;
   const dataMetadata = historyMetadata(metadata, timeframe, bars);
+  const status = now === null ? "loading" : getDataStatus(dataMetadata, now);
+  const unavailable = status === "missing" || status === "error" || (status === "stale" && metadata?.mode !== "mock");
 
   useEffect(() => {
     const el = containerRef.current;
-    if (!el || bars.length === 0) return;
+    if (!el || bars.length === 0 || unavailable) return;
 
     let disposed = false;
     let cleanup: (() => void) | undefined;
@@ -165,7 +170,7 @@ export function TradingViewChart({
       disposed = true;
       cleanup?.();
     };
-  }, [bars, direction, height, priceLines, timeframe]);
+  }, [bars, direction, height, priceLines, timeframe, unavailable]);
 
   return (
     <div className="space-y-2">
@@ -208,6 +213,8 @@ export function TradingViewChart({
         </div>
       </div>
       <DataProvenance metadata={dataMetadata} />
+      {unavailable && <ProviderErrorState source={metadata?.source} asOf={metadata?.asOf} reason={`History is ${status}; no market chart is available.`} />}
+      {status === "stale" && metadata?.mode === "mock" && <p className="text-xs text-sideways">Stale synthetic history · simulation only · no current market data</p>}
       {timeframe === "monthly" && <p className="text-xs text-sideways">Closed monthly history · 4PS phases not yet classified</p>}
       {timeframe !== "monthly" && bars.length < 200 && <p className="text-xs text-sideways">SMA200 unavailable · {bars.length}/200 bars</p>}
       {bars.length === 0 && <p role="status" className="text-sm text-muted-foreground">No closed {timeframe} history available</p>}
