@@ -38,7 +38,8 @@ import {
   SHORT_SIDE_LABEL,
   regimeQueryOptions,
   screenerQueryOptions,
-  sortCandidatesForRegime,
+  filterAndRankCandidates,
+  candidateCounts,
   type CandidateReviewUpdate,
   type Exchange,
   type MarketCapTier,
@@ -111,39 +112,11 @@ function ScreenerPage() {
     },
   });
 
-  const counts = useMemo(() => {
-    let breakout = 0;
-    let preBreakout = 0;
-    let watchlist = 0;
-    for (const c of snapshot.candidates) {
-      if (c.technical.stage === "breakout") breakout += 1;
-      else preBreakout += 1;
-      if (c.reviewStatus === "watchlist") watchlist += 1;
-    }
-    return { breakout, preBreakout, watchlist, all: snapshot.candidates.length };
-  }, [snapshot.candidates]);
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const list = snapshot.candidates.filter((c) => {
-      if (tab === "breakout" && c.technical.stage !== "breakout") return false;
-      if (tab === "pre-breakout" && c.technical.stage !== "pre-breakout") return false;
-      if (tab === "watchlist" && c.reviewStatus !== "watchlist") return false;
-      if (exchange !== "all" && c.exchange !== exchange) return false;
-      if (capTier !== "all" && c.marketCapTier !== capTier) return false;
-      if (
-        q &&
-        !c.symbol.toLowerCase().includes(q) &&
-        !c.name.toLowerCase().includes(q) &&
-        !c.sector.toLowerCase().includes(q)
-      ) {
-        return false;
-      }
-      return true;
-    });
-
-    return sortCandidatesForRegime(list, snapshot.regime, sortBy, sortDir);
-  }, [snapshot.candidates, snapshot.regime, tab, exchange, capTier, query, sortBy, sortDir]);
+  const counts = useMemo(() => candidateCounts(snapshot.candidates), [snapshot.candidates]);
+  const filtered = useMemo(() => filterAndRankCandidates(snapshot.candidates, snapshot.regime, {
+    reviewStatus: tab === "watchlist" ? "watchlist" : "all", exchange, marketCapTier: capTier,
+    query, sortBy, sortDir,
+  }), [snapshot.candidates, snapshot.regime, tab, exchange, capTier, query, sortBy, sortDir]);
 
   const selectedCandidate = useMemo(
     () => snapshot.candidates.find((c) => c.symbol === selectedSymbol) ?? null,
@@ -168,7 +141,7 @@ function ScreenerPage() {
             US Equities Shortlist
           </h1>
           <p className="text-sm text-muted-foreground">
-            NYSE + NASDAQ · Price ≥ $5 · ADDV ≥ $5M · 3Y Rev CAGR ≥ 20% · Flexible Debt · Improving
+            NYSE + NASDAQ · Measured market and fundamental values · Rules UNKNOWN (D-001…D-004) ·
             Margins & FCF
           </p>
         </div>
@@ -395,7 +368,7 @@ function ScreenerPage() {
                       </p>
                     </TableCell>
                     <TableCell>
-                      <Badge variant="bull">Pass</Badge>
+                      <Badge variant="outline" title="UNKNOWN — rule pending decision (D-002)">UNKNOWN (D-002)</Badge>
                       <p className="mt-0.5 text-[11px] text-muted-foreground">
                         {c.fundamentals.currentlyProfitable ? "Profitable" : "Improving FCF"}
                       </p>

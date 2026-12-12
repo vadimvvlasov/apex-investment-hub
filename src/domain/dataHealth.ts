@@ -1,3 +1,4 @@
+import { getDataStatus } from "./marketData";
 import type { DataHealthRow, MarketDataMetadata, OhlcvBar } from "./types";
 
 function weekdaysBetween(fromExclusive: string, toExclusive: string): number {
@@ -13,7 +14,7 @@ function weekdaysBetween(fromExclusive: string, toExclusive: string): number {
 }
 
 /** Calendar-weekday counts only (no exchange holiday calendar): measured values, not verdicts. */
-export function summarizeDataHealth(symbol: string, bars: readonly OhlcvBar[], metadata: MarketDataMetadata | undefined): DataHealthRow {
+export function summarizeDataHealth(symbol: string, bars: readonly OhlcvBar[], metadata: MarketDataMetadata | undefined, now = Date.now()): DataHealthRow {
   const last = bars.at(-1)?.time ?? null;
   let missingBars = 0;
   for (let i = 1; i < bars.length; i += 1) {
@@ -21,7 +22,7 @@ export function summarizeDataHealth(symbol: string, bars: readonly OhlcvBar[], m
     const cur = bars[i];
     if (prev && cur) missingBars += weekdaysBetween(prev.time, cur.time);
   }
-  const asOfDay = metadata?.asOf.slice(0, 10);
+  const asOfDay = new Date(now).toISOString().slice(0, 10);
   const staleBars = last && asOfDay ? weekdaysBetween(last, asOfDay) + (asOfDay > last && ![0, 6].includes(new Date(`${asOfDay}T00:00:00Z`).getUTCDay()) ? 1 : 0) : 0;
   return {
     symbol,
@@ -32,6 +33,7 @@ export function summarizeDataHealth(symbol: string, bars: readonly OhlcvBar[], m
     missingBars,
     staleBars,
     simulated: metadata?.mode === "mock",
+    ...(["stale", "missing", "error"].includes(getDataStatus(metadata, now)) ? { error: `Data is ${getDataStatus(metadata, now)}; no fresh prices available.` } : {}),
   };
 }
 

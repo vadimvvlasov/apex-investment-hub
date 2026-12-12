@@ -1,7 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { ManualReviewStore } from "./manualReviewStore";
-import { PHASE_VERDICT, classifyMarketRegime, sortCandidatesForRegime } from "@/domain";
+import { buildDecisionAlerts, classifyMarketRegime, sortCandidatesForRegime } from "@/domain";
 import { MockApexLedgerService } from "./mockService";
 import { aggregateClosedBars, calculateMovingAverages, stripIndicators } from "./indicators";
 import { canIssueFreshSignal, getDataStatus, validateHistory, validateQuote } from "./marketData";
@@ -74,7 +74,7 @@ export class HttpApexLedgerService implements ApexLedgerService {
   async triggerEodScan(): Promise<{ regime: MarketRegimeSnapshot; screener: ScreenerSnapshot }> {
     const result = await this.request<{ regime: MarketRegimeSnapshot; screener: ScreenerSnapshot }>("/api/scan/eod", { method: "POST" });
     return { regime: this.prepareRegime(result.regime), screener: {
-      ...result.screener, candidates: result.screener.candidates.map((item) => this.prepareCandidate(item)),
+      ...result.screener, candidates: sortCandidatesForRegime(result.screener.candidates.filter((c) => c.technical.direction === "long").map((item) => this.prepareCandidate(item)), result.screener.regime),
     } };
   }
 
@@ -97,7 +97,6 @@ export class HttpApexLedgerService implements ApexLedgerService {
 
   private prepareCandidate(item: StockCandidate): StockCandidate {
     const status = getDataStatus(item.dataMetadata);
-    void PHASE_VERDICT;
     return { ...item, technical: { ...item.technical, stage: "unknown",
       freshSignalEligible: canIssueFreshSignal(item.dataMetadata),
     }, ...(item.dataMetadata ? { dataMetadata: { ...item.dataMetadata, isStale: status === "stale" } } : {}), dailyBars: calculateMovingAverages(item.dailyBars),
@@ -128,8 +127,9 @@ export class HttpApexLedgerService implements ApexLedgerService {
     return this.prepareCandidate(result);
   }
 
-  getDecisionAlerts(): Promise<DecisionAlert[]> {
-    return this.request<DecisionAlert[]>("/api/alerts");
+  async getDecisionAlerts(): Promise<DecisionAlert[]> {
+    const [regime, portfolio] = await Promise.all([this.getMarketRegime(), this.getPortfolio()]);
+    return buildDecisionAlerts(regime, portfolio.positions);
   }
 
   acknowledgeRegimeChange(): Promise<void> {
@@ -148,6 +148,7 @@ export class HttpApexLedgerService implements ApexLedgerService {
   }
 
   addPosition(input: NewPositionInput): Promise<PortfolioPosition> {
+    if (input.direction === "short") return Promise.reject(new Error("Short side — not approved (D-013)"));
     return this.request<PortfolioPosition>("/api/portfolio/positions", {
       method: "POST",
       body: JSON.stringify(input),

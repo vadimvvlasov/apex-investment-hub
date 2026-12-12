@@ -142,7 +142,7 @@ export function buildMarketRegimeSnapshot(
     const change = last.ma50 - (previous?.ma50 ?? last.ma50);
     const values: Omit<TimeframeSignal, "bias"> = {
       timeframe, price: last.close, ma50: last.ma50, ma200: last.ma200,
-      ma50Slope: Math.abs(change) < 0.01 ? "flat" : change > 0 ? "rising" : "falling",
+      ma50Slope: change === 0 ? "flat" : change > 0 ? "rising" : "falling",
       structure: state === "bull" ? "higher-highs-lows" : state === "bear" ? "lower-highs-lows" : "mixed",
     };
     return { ...values, bias: evaluateTimeframeBias(values) };
@@ -153,7 +153,7 @@ export function buildMarketRegimeSnapshot(
   const selected = classifyMarketRegime({ ...weekly, bias: state }, { ...daily, bias: state });
   return {
     symbol: "SPX", ...selected, state,
-    headline: `${state === "sideways" ? "Sideways / Mixed" : state === "bull" ? "Bull" : "Bear"} simulation scenario`,
+    headline: state === "bear" ? selected.headline : `${state === "sideways" ? "Sideways / Mixed" : "Bull"} simulation scenario — rule pending decision (D-012)`,
     lastUpdated: MOCK_DATA_AS_OF, lastScanAt, isSimulatedScenario: true,
     dataMetadata: mockMetadata(), daily, weekly, dailyBars, weeklyBars, monthlyBars,
   };

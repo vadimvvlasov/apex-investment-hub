@@ -32,6 +32,9 @@ use the editor.
 ## Project Architecture Rules
 
 - **Centralized Services Layer.** All data reads and mutations must go through `src/services/` (`getApexLedgerService()` implementing `ApexLedgerService`) so the mock implementation can be swapped cleanly for an HTTP/Python backend without editing UI components.
-- **Raw history and derived indicators.** Keep raw OHLCV separate from SMA fields; calculate complete-window averages and calendar aggregates in pure service modules so persisted and HTTP data share the same calculation rules.
+- **Raw history and derived indicators.** Keep raw OHLCV separate from SMA fields; calculate complete-window averages and calendar aggregates in framework-free `src/domain/` modules so persisted and HTTP data share the same calculation rules.
 - **Market provenance boundaries.** Expose quote/OHLCV providers through `ApexLedgerService.marketData`, validate provenance in the adapters, and keep scan execution timestamps separate from market as-of timestamps so analysis cannot manufacture fresh prices.
 - **Chart theme.** Resolve semantic CSS tokens inside the browser chart effect instead of hardcoded chart colors so the chart follows the app theme.
+
+- **Domain boundary.** All indicator, regime, ranking, alert and sizing calculations live in `src/domain/` with no React imports; UI only renders measured results and undecided verdicts, so providers share identical calculations.
+- **Manual review history.** All manual reviews go through `ApexLedgerService` and the independent local review store; append-only records with reason, reviewer and timestamp must never overwrite computed market data.

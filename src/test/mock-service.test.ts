@@ -49,9 +49,9 @@ describe("Centralized Services Layer (MockApexLedgerService)", () => {
     const bearScreener = await service.getScreenerSnapshot();
     expect(bearScreener.regime).toBe("bear");
     expect(bearScreener.candidates.length).toBeGreaterThan(0);
-    expect(bearScreener.candidates.every((c) => c.technical.direction === "short")).toBe(true);
+    expect(bearScreener.candidates.every((c) => c.technical.direction === "long")).toBe(true);
     expect(bearScreener.candidates.map((c) => c.relativeStrength.composite)).toEqual(
-      [...bearScreener.candidates.map((c) => c.relativeStrength.composite)].sort((a, b) => a - b),
+      [...bearScreener.candidates.map((c) => c.relativeStrength.composite)].sort((a, b) => b - a),
     );
 
     await service.setSimulatedRegime("bull");
@@ -137,7 +137,7 @@ describe("Centralized Services Layer (MockApexLedgerService)", () => {
 
     const alerts = await service.getDecisionAlerts();
     expect(alerts.find((alert) => alert.id === `trailing-stop-${position.id}`)?.severity).toBe(
-      "critical",
+      "warning",
     );
     expect(alerts.some((alert) => alert.id === "regime-change")).toBe(true);
 

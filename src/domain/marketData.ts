@@ -39,7 +39,7 @@ export function mockMetadata(timeframe: MarketDataMetadata["timeframe"] = "quote
   return { ...metadata, isStale: getDataStatus(metadata) === "stale" };
 }
 
-export function historyMetadata(metadata: MarketDataMetadata | undefined, timeframe: MarketTimeframe, bars: readonly OhlcvBar[]): MarketDataMetadata | undefined {
+export function historyMetadata(metadata: MarketDataMetadata | undefined, timeframe: MarketTimeframe, bars: readonly OhlcvBar[], now = Date.now()): MarketDataMetadata | undefined {
   const last = bars.at(-1);
   if (!metadata || !last) return undefined;
   if (!Number.isFinite(Date.parse(metadata.asOf)) || !Number.isFinite(Date.parse(last.time))) {
@@ -59,7 +59,7 @@ export function historyMetadata(metadata: MarketDataMetadata | undefined, timefr
   }
   // A quote's calendar-age flag is not the weekly/monthly history's age flag.
   const next: MarketDataMetadata = { ...metadata, timeframe, asOf, isStale: metadata.timeframe === timeframe ? metadata.isStale : false };
-  return { ...next, isStale: getDataStatus(next) === "stale" };
+  return { ...next, isStale: getDataStatus(next, now) === "stale" };
 }
 
 function requireValidMetadata(metadata: MarketDataMetadata): void {

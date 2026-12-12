@@ -17,7 +17,7 @@ export function appendReview(history: readonly ManualReviewEntry[], input: Manua
 
 export function reviewHistory(history: readonly ManualReviewEntry[], symbol: string, signal: SignalKey): ManualReviewEntry[] {
   const s = symbol.toUpperCase();
-  return history.filter((e) => e.symbol === s && e.signal === signal).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return [...history].reverse().filter((e) => e.symbol === s && e.signal === signal).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 export function latestReview(history: readonly ManualReviewEntry[], symbol: string, signal: SignalKey): ManualReviewEntry | null {

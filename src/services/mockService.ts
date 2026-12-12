@@ -135,7 +135,7 @@ export class MockApexLedgerService implements ApexLedgerService {
       if (!raw) return cloneDefaultState();
       const parsed = JSON.parse(raw) as Partial<PersistedMockState>;
       if (parsed.initialized !== true || !Array.isArray(parsed.candidates)) {
-        return cloneDefaultState();
+        throw new Error("Saved simulation data is invalid; no synthetic replacement was loaded.");
       }
       return {
         initialized: true,
@@ -166,8 +166,8 @@ export class MockApexLedgerService implements ApexLedgerService {
           ...position, dataMetadata: position.dataMetadata ?? mockMetadata(),
         })) : [],
       };
-    } catch {
-      return cloneDefaultState();
+    } catch (error) {
+      throw new Error(`Source: saved simulation data · As of: unknown · Reason: ${error instanceof Error ? error.message : "Unreadable data"}. No data was replaced.`);
     }
   }
 
@@ -448,7 +448,7 @@ export class MockApexLedgerService implements ApexLedgerService {
         const history = await this.marketData.getOhlcv(symbol, "daily");
         return summarizeDataHealth(symbol, history.bars, history.metadata);
       } catch (err) {
-        return unavailableHealth(symbol, err instanceof Error ? err.message : "Provider call failed");
+        return unavailableHealth(symbol, err instanceof Error ? err.message : "Provider call failed", symbol === "SPX" ? mockMetadata() : this.state.candidates.find((c) => c.symbol === symbol)?.dataMetadata);
       }
     }));
   }

@@ -4,7 +4,6 @@ import { CheckCircle2, Download, Plus, X, XCircle } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
@@ -31,14 +30,6 @@ interface CandidateDrawerProps {
   isSaving?: boolean;
 }
 
-const CHECKLIST_ITEMS: Array<{ key: keyof ManualChecklistState; label: string; hint: string }> = [
-  { key: "weeklyTrendClean", label: "Weekly primary trend clean", hint: "Aligned MAs & clear multi-month trend" },
-  { key: "rsLeadershipConfirmed", label: "Multi-period RS leadership", hint: "Strong 3M / 6M / 12M rank vs S&P 500" },
-  { key: "tightConsolidationBase", label: "Tight consolidation structure", hint: "Constructive base with contracting volatility" },
-  { key: "volumeConfirmation", label: "Volume profile confirmed", hint: "UNKNOWN — rule pending decision (D-003)" },
-  { key: "cleanOverheadStructure", label: "Clean chart / minimal overhead clutter", hint: "Clear air for long-term compounding" },
-];
-
 export function CandidateDrawer({
   candidate,
   open,
@@ -64,7 +55,6 @@ export function CandidateDrawer({
   const activeChecklist = checklist ?? candidate.checklist;
   const volumeProfile = getCandidateVolumeProfile(candidate);
 
-  const checkedCount = Object.values(activeChecklist).filter(Boolean).length;
 
   const commit = (reviewStatus = candidate.reviewStatus) => {
     onSaveReview(candidate.symbol, { reviewStatus, checklist: activeChecklist, tags, notes });
@@ -210,9 +200,7 @@ export function CandidateDrawer({
               <h3 className="text-sm font-semibold text-foreground">
                 Stage 2 · Fundamental Quality Gate
               </h3>
-              <Badge variant={candidate.fundamentals.passedQualityGate ? "bull" : "bear"}>
-                {candidate.fundamentals.passedQualityGate ? "PASSED" : "FAILED"}
-              </Badge>
+              <Badge variant="outline">UNKNOWN — rule pending decision (D-002)</Badge>
             </div>
             <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-3">
               <div className="rounded bg-surface p-2">
@@ -242,37 +230,6 @@ export function CandidateDrawer({
               {candidate.fundamentals.debt.summary} (Dilution risk:{" "}
               {candidate.fundamentals.debt.dilutionRisk})
             </p>
-          </div>
-
-          <div className="rounded-md border border-border p-3.5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-foreground">
-                Stage 4 · Manual Filtration Checklist
-              </h3>
-              <span className="num text-xs text-muted-foreground">{checkedCount}/5 verified</span>
-            </div>
-            <div className="space-y-2.5">
-              {CHECKLIST_ITEMS.map((item) => (
-                <label
-                  key={item.key}
-                  className="flex items-start gap-2.5 cursor-pointer rounded-md p-1.5 hover:bg-surface"
-                >
-                  <Checkbox
-                    checked={activeChecklist[item.key]}
-                    onCheckedChange={(checked) => {
-                      const next = { ...activeChecklist, [item.key]: Boolean(checked) };
-                      setChecklist(next);
-                      onSaveReview(candidate.symbol, { checklist: next, tags, notes });
-                    }}
-                    className="mt-0.5"
-                  />
-                  <span className="text-xs leading-snug">
-                    <span className="block font-medium text-foreground">{item.label}</span>
-                    <span className="text-muted-foreground">{item.hint}</span>
-                  </span>
-                </label>
-              ))}
-            </div>
           </div>
 
           <div className="space-y-2.5">

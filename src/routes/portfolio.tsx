@@ -297,7 +297,6 @@ function PortfolioPage() {
           </h1>
           <p className="text-sm text-muted-foreground">
             Manual sizing · Initial / trailing stop rules UNKNOWN (D-008, D-009) · Risk caps UNKNOWN (D-011)
-            Stop exits
           </p>
         </div>
         <div className="flex items-center gap-2">

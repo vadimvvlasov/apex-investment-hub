@@ -79,7 +79,7 @@ describe("Provenance and freshness decisions", () => {
     }
   });
   it("does not inherit an aged quote's stale flag into a valid monthly age budget", () => {
-    const month = historyMetadata({ ...metadata, isStale: true }, "monthly", [bar("2026-10-01", 100)]);
+    const month = historyMetadata({ ...metadata, isStale: true }, "monthly", [bar("2026-10-01", 100)], now);
     expect(getDataStatus(month, now)).toBe("live");
     expect(getDataStatus(historyMetadata({ ...metadata, asOf: "invalid" }, "monthly", [bar("2026-10-01", 100)]), now)).toBe("error");
   });

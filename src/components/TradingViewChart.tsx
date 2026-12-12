@@ -195,20 +195,20 @@ export function TradingViewChart({
           <Button
             type="button"
             size="sm"
-            variant={timeframe === "daily" ? "default" : "ghost"}
-            className="h-6 px-2.5 text-xs"
-            onClick={() => setTimeframe("daily")}
-          >
-            Daily
-          </Button>
-          <Button
-            type="button"
-            size="sm"
             variant={timeframe === "weekly" ? "default" : "ghost"}
             className="h-6 px-2.5 text-xs"
             onClick={() => setTimeframe("weekly")}
           >
             Weekly
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={timeframe === "daily" ? "default" : "ghost"}
+            className="h-6 px-2.5 text-xs"
+            onClick={() => setTimeframe("daily")}
+          >
+            Daily
           </Button>
         </div>
       </div>

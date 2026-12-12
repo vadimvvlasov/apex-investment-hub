@@ -176,7 +176,6 @@ export function analyzeVolumeProfile(
 
 export function getCandidateVolumeProfile(candidate: StockCandidate): VolumeProfile {
   return (
-    candidate.technical.volumeProfile ??
     analyzeVolumeProfile(
       candidate.dailyBars,
       candidate.technical.stage,

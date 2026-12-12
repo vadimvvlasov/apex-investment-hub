@@ -48,14 +48,14 @@ describe("Module 1 — Market Regime Engine", () => {
     expect(evaluateTimeframeBias(bullDaily)).toBe("bull");
     const result = classifyMarketRegime(bullWeekly, bullDaily);
     expect(result.state).toBe("bull");
-    expect(result.allowedDirection).toBe("long");
+    expect(result.allowedDirection).toBe("none");
   });
 
   it("classifies aligned Weekly + Daily downtrends as Bear and allows Short setups", () => {
     expect(evaluateTimeframeBias(bearDaily)).toBe("bear");
     const result = classifyMarketRegime(bearWeekly, bearDaily);
     expect(result.state).toBe("bear");
-    expect(result.allowedDirection).toBe("short");
+    expect(result.allowedDirection).toBe("none");
   });
 
   it("classifies conflicting Weekly and Daily signals as Sideways (Stand Aside)", () => {
@@ -66,19 +66,9 @@ describe("Module 1 — Market Regime Engine", () => {
 });
 
 describe("Module 2 — Multi-Stage Screening Gates", () => {
-  it("enforces Stage 1 floors: NYSE/NASDAQ, Price >= $5.00, ADDV >= $5,000,000", () => {
-    expect(
-      passesStage1Liquidity({ exchange: "NYSE", price: 5.0, avgDailyDollarVolume: 5_000_000 }),
-    ).toBe(true);
-    expect(
-      passesStage1Liquidity({ exchange: "NASDAQ", price: 4.99, avgDailyDollarVolume: 10_000_000 }),
-    ).toBe(false);
-    expect(
-      passesStage1Liquidity({ exchange: "NYSE", price: 25, avgDailyDollarVolume: 4_999_999 }),
-    ).toBe(false);
-    expect(
-      passesStage1Liquidity({ exchange: "OTC", price: 25, avgDailyDollarVolume: 20_000_000 }),
-    ).toBe(false);
+  it("keeps liquidity eligibility UNKNOWN while rules are undecided", () => {
+    expect(passesStage1Liquidity({ exchange: "NYSE", price: 5, avgDailyDollarVolume: 5_000_000 })).toBe("unknown");
+    expect(passesStage1Liquidity({ exchange: "OTC", price: 0.5, avgDailyDollarVolume: 100 })).toBe("unknown");
   });
 
   it("enforces Stage 2 Quality Gate: >= 20% 3Y CAGR, flexible debt, improving margins & FCF", () => {
@@ -107,10 +97,10 @@ describe("Module 2 — Multi-Stage Screening Gates", () => {
       passedQualityGate: false,
     };
 
-    expect(passesStage2QualityGate(unprofitableLeader)).toBe(true);
-    expect(passesStage2QualityGate({ ...unprofitableLeader, revenueCagr3Y: 19.9 })).toBe(false);
+    expect(passesStage2QualityGate(unprofitableLeader)).toBe("unknown");
+    expect(passesStage2QualityGate({ ...unprofitableLeader, revenueCagr3Y: 19.9 })).toBe("unknown");
     expect(passesStage2QualityGate({ ...unprofitableLeader, fcfTrend: "deteriorating" })).toBe(
-      false,
+      "unknown",
     );
     expect(
       evaluateFlexibleDebt({
@@ -118,20 +108,20 @@ describe("Module 2 — Multi-Stage Screening Gates", () => {
         cashRunwayMonths: 10,
         dilutionRisk: "high",
       }),
-    ).toBe(false);
+    ).toBe("unknown");
   });
 
   it("computes multi-period 3/6/12M composite RS and detects volume-confirmed Breakouts", () => {
     expect(computeCompositeRS(96, 94, 92)).toBe(94);
     expect(
       detectSetupStage({ direction: "long", price: 121, breakoutLevel: 120, volumeRatio: 1.8 }),
-    ).toBe("breakout");
+    ).toBe("unknown");
     expect(
       detectSetupStage({ direction: "long", price: 121, breakoutLevel: 120, volumeRatio: 1.1 }),
-    ).toBe("pre-breakout");
+    ).toBe("unknown");
     expect(
       detectSetupStage({ direction: "short", price: 11.2, breakoutLevel: 11.8, volumeRatio: 2.0 }),
-    ).toBe("breakout");
+    ).toBe("unknown");
   });
 });
 
@@ -223,7 +213,7 @@ describe("Module 3 — Position Sizing & Portfolio Risk", () => {
       targetMinPositions: 5,
       targetMaxPositions: 10,
     });
-    expect(summary.concentrationStatus).toBe("over");
+    expect(summary.concentrationStatus).toBe("unknown");
   });
 
   it("serializes screener candidates and portfolio positions cleanly to CSV", () => {
@@ -270,14 +260,14 @@ describe("Volume Confirmation & Decision Support", () => {
   it("detects a 50% volume dry-up across the five-bar base", () => {
     const profile = analyzeVolumeProfile(bars, "pre-breakout", 0.7);
     expect(profile.baseDryUpPct).toBe(50);
-    expect(profile.dryUpDetected).toBe(true);
-    expect(profile.breakoutVolumeConfirmed).toBe(false);
+    expect(profile.dryUpVerdict.status).toBe("unknown");
+    expect(profile.breakoutVerdict.status).toBe("unknown");
   });
 
   it("requires a Breakout stage and at least 1.5x current volume for spike confirmation", () => {
-    expect(analyzeVolumeProfile(bars, "breakout", 1.5).breakoutVolumeConfirmed).toBe(true);
-    expect(analyzeVolumeProfile(bars, "breakout", 1.49).breakoutVolumeConfirmed).toBe(false);
-    expect(analyzeVolumeProfile(bars, "pre-breakout", 2).breakoutVolumeConfirmed).toBe(false);
+    expect(analyzeVolumeProfile(bars, "breakout", 1.5).breakoutVerdict.status).toBe("unknown");
+    expect(analyzeVolumeProfile(bars, "breakout", 1.49).breakoutVerdict.status).toBe("unknown");
+    expect(analyzeVolumeProfile(bars, "pre-breakout", 2).breakoutVerdict.status).toBe("unknown");
   });
 
   it("flags trailing-stop violations and regime shifts as actionable alerts", () => {
@@ -297,7 +287,7 @@ describe("Volume Confirmation & Decision Support", () => {
     const regime = buildMarketRegimeSnapshot("sideways", "2026-11-29T21:00:00.000Z");
     const alerts = buildDecisionAlerts(regime, [position], "bull", "2026-11-29T21:00:00.000Z");
 
-    expect(alerts.find((alert) => alert.id === "trailing-stop-risk-1")?.severity).toBe("critical");
+    expect(alerts.find((alert) => alert.id === "trailing-stop-risk-1")?.verdict?.status).toBe("unknown");
     expect(alerts.some((alert) => alert.id === "regime-change" && alert.acknowledgeable)).toBe(true);
     expect(alerts.some((alert) => alert.id === "regime-mixed")).toBe(true);
   });
